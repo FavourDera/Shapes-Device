@@ -1,0 +1,301 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated platform user account with server-enforced role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["customer", "merchant", "admin"] },
+        "merchantId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Merchant": {
+      "title": "Merchant",
+      "description": "Public verified store profile authorized to publish posts, reels, and relist customer trade-ins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "handle": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-z0-9_]+$" },
+        "city": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "specialty": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "bio": { "type": "string", "minLength": 5, "maxLength": 300 },
+        "commissionRate": { "type": "number" },
+        "turnaroundDays": { "type": "number" },
+        "status": { "type": "string", "enum": ["verified", "suspended"] },
+        "listingsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "storeName", "handle", "city", "specialty", "bio", "commissionRate", "turnaroundDays", "status", "listingsCount", "createdAt"]
+    },
+    "Post": {
+      "title": "Post",
+      "description": "Merchant-published gadget listing post in the social feed.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "merchantHandle": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "caption": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "category": { "type": "string", "enum": ["Audio", "Cameras", "Keyboards", "Wearables", "Handhelds", "Accessories"] },
+        "subcategory": { "type": "string", "maxLength": 40 },
+        "condition": { "type": "string", "enum": ["Brand New", "Mint Open-Box", "Certified Pre-Owned", "Refurbished"] },
+        "price": { "type": "number" },
+        "imageUrl": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "specs": { "type": "array" },
+        "visibility": { "type": "string", "enum": ["public", "sold", "archived"] },
+        "likesCount": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "relistedFromRequestId": { "type": "string", "maxLength": 128 },
+        "originalSellerName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "merchantId", "merchantName", "merchantHandle", "authorUid", "title", "caption", "category", "condition", "price", "imageUrl", "specs", "visibility", "likesCount", "commentsCount", "createdAt", "updatedAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Comment on a merchant gadget post.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorRole": { "type": "string", "enum": ["customer", "merchant", "admin"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "postId", "authorUid", "authorName", "authorRole", "text", "createdAt"]
+    },
+    "Like": {
+      "title": "Like",
+      "description": "User like marker on a post or reel.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "Reel": {
+      "title": "Reel",
+      "description": "Vertical product showcase reel uploaded exclusively by verified merchants/admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "merchantHandle": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 90 },
+        "caption": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "category": { "type": "string", "enum": ["Audio", "Cameras", "Keyboards", "Wearables", "Handhelds", "Accessories"] },
+        "subcategory": { "type": "string", "maxLength": 40 },
+        "price": { "type": "number" },
+        "durationSec": { "type": "number" },
+        "posterUrl": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "videoUrl": { "type": "string", "maxLength": 500 },
+        "mediaType": { "type": "string", "enum": ["image", "video"] },
+        "audioTrack": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "linkedPostId": { "type": "string", "maxLength": 128 },
+        "visibility": { "type": "string", "enum": ["public", "archived"] },
+        "likesCount": { "type": "number" },
+        "viewsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "merchantId", "merchantName", "merchantHandle", "authorUid", "title", "caption", "category", "price", "durationSec", "posterUrl", "audioTrack", "visibility", "likesCount", "viewsCount", "createdAt"]
+    },
+    "Article": {
+      "title": "Article",
+      "description": "CMS article or announcement published by Shapes Devices administrators.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tag": { "type": "string", "enum": ["Logistics", "Lab Note", "Market Index", "Firmware", "Announcement"] },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "summary": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "body": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "imageUrl": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "visibility": { "type": "string", "enum": ["public", "draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "authorUid", "tag", "title", "summary", "body", "imageUrl", "visibility", "createdAt", "updatedAt"]
+    },
+    "PageConfig": {
+      "title": "PageConfig",
+      "description": "CMS-managed public website page configuration managed by administrators.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "subtitle": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "badge": { "type": "string", "maxLength": 120 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "subtitle", "updatedBy", "updatedAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "CMS media metadata record pointing to uploaded images, videos, or documents.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "kind": { "type": "string", "enum": ["image", "video", "document"] },
+        "mimeType": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "url": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "sizeBytes": { "type": "number" },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "kind", "mimeType", "url", "sizeBytes", "uploadedBy", "createdAt"]
+    },
+    "SellRequest": {
+      "title": "SellRequest",
+      "description": "Customer inquiry sent to a verified store proposing a gadget to sell and relist.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "merchantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "gadgetTitle": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "category": { "type": "string", "enum": ["Audio", "Cameras", "Keyboards", "Wearables", "Handhelds", "Accessories"] },
+        "condition": { "type": "string", "enum": ["Brand New", "Mint Open-Box", "Certified Pre-Owned", "Refurbished"] },
+        "askingPrice": { "type": "number" },
+        "merchantOfferPrice": { "type": "number" },
+        "description": { "type": "string", "minLength": 10, "maxLength": 800 },
+        "referenceImageUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["submitted", "reviewing", "offer_sent", "accepted", "relisted", "declined"] },
+        "relistedPostId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "customerUid", "customerName", "merchantId", "merchantOwnerUid", "merchantName", "gadgetTitle", "category", "condition", "askingPrice", "description", "status", "createdAt", "updatedAt"]
+    },
+    "SellMessage": {
+      "title": "SellMessage",
+      "description": "Direct message inside a customer-to-merchant sell request thread.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "senderRole": { "type": "string", "enum": ["customer", "merchant"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "requestId", "senderUid", "senderName", "senderRole", "text", "createdAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order reserving or buying a merchant-listed gadget.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "merchantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemTitle": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "itemImageUrl": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "price": { "type": "number" },
+        "shippingCity": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "status": { "type": "string", "enum": ["reserved", "confirmed", "shipped", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "buyerUid", "buyerName", "merchantId", "merchantOwnerUid", "merchantName", "postId", "itemTitle", "itemImageUrl", "price", "shippingCity", "status", "createdAt", "updatedAt"]
+    },
+    "SeedMeta": {
+      "title": "SeedMeta",
+      "description": "Idempotent initialization flag for initial store catalog.",
+      "type": "object",
+      "properties": {
+        "initialized": { "type": "boolean" },
+        "initializedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["initialized", "initializedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles containing PII and server-protected roles."
+    },
+    "/merchants/{merchantId}": {
+      "schema": { "$ref": "#/entities/Merchant" },
+      "description": "Public verified store profiles."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/Post" },
+      "description": "Merchant-published gadget feed posts."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Comments on gadget posts."
+    },
+    "/posts/{postId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/Like" },
+      "description": "Likes on gadget posts."
+    },
+    "/reels/{reelId}": {
+      "schema": { "$ref": "#/entities/Reel" },
+      "description": "Merchant-uploaded vertical gadget showcase reels."
+    },
+    "/reels/{reelId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/Like" },
+      "description": "Likes on gadget reels."
+    },
+    "/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/Article" },
+      "description": "CMS articles and announcements published by administrators."
+    },
+    "/pages/{pageId}": {
+      "schema": { "$ref": "#/entities/PageConfig" },
+      "description": "CMS-managed public website page sections."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Uploaded media records stored by backend CMS."
+    },
+    "/sellRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/SellRequest" },
+      "description": "Customer sell-to-merchant inquiries for consignment or relisting."
+    },
+    "/sellRequests/{requestId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SellMessage" },
+      "description": "Direct messages between customer and merchant for a sell request."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Orders placed by customers for merchant gadgets."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/SeedMeta" },
+      "description": "System initialization metadata."
+    }
+  }
+}

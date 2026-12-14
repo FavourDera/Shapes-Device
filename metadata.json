@@ -1,0 +1,6 @@
+{
+  "name": "Shapes — Curated Gadget Social Marketplace",
+  "description": "A minimalistic social gadget marketplace with verified merchant posts, interactive reels, and store-mediated customer trade-in relisting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
