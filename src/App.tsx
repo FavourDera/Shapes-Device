@@ -11,13 +11,13 @@ import {
   Search,
   Sparkles,
   Store,
-  Tag,
   User,
   X,
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
 import { FeedView } from './components/FeedView';
+import { ProductViewerView, type StoreSubpage } from './components/ProductViewerView';
 import { NewsView } from './components/NewsView';
 import { DeliveryView } from './components/DeliveryView';
 import { PriceTrackerView } from './components/PriceTrackerView';
@@ -26,7 +26,6 @@ import { TrackingView } from './components/TrackingView';
 import { AiAssistantView } from './components/AiAssistantView';
 import { ReelsView } from './components/ReelsView';
 import { StoresView } from './components/StoresView';
-import { SellViaStoreView } from './components/SellViaStoreView';
 import { MerchantStudioView } from './components/MerchantStudioView';
 import { ProfileView } from './components/ProfileView';
 import { BagDrawer } from './components/BagDrawer';
@@ -110,12 +109,15 @@ function ShapesShell() {
   const [deviceSubcategory, setDeviceSubcategory] =
     useState<DeviceSubcategoryFilter>('All Devices');
   const [reelStartIndex, setReelStartIndex] = useState(0);
-  const [inspectPostId, setInspectPostId] = useState<string | null>(null);
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
+  const [previousViewBeforeProduct, setPreviousViewBeforeProduct] =
+    useState<ActiveView>('feed');
+  const [selectedStoreMerchantId, setSelectedStoreMerchantId] = useState('shapes_inc');
+  const [storeSubpage, setStoreSubpage] = useState<StoreSubpage>('channel');
 
   const [merchantFilterId, setMerchantFilterId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchExpanded, setSearchExpanded] = useState(false);
-  const [selectedSellMerchantId, setSelectedSellMerchantId] = useState('');
   const [sellPrefill, setSellPrefill] = useState<SellPrefill | null>(null);
   const [bagOpen, setBagOpen] = useState(false);
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
@@ -269,10 +271,48 @@ function ShapesShell() {
   const activeMerchantFilter = mp.merchants.find((m) => m.id === merchantFilterId) || null;
   const isReelsMode = route === '/' && activeView === 'reels';
 
+  const activeProductPost = useMemo(
+    () =>
+      selectedProductId
+        ? combinedPosts.find((p) => p.id === selectedProductId) || null
+        : null,
+    [combinedPosts, selectedProductId],
+  );
+
+  const openProductViewer = useCallback(
+    (postId: string) => {
+      if (activeView !== 'product_viewer') {
+        setPreviousViewBeforeProduct(activeView === 'reels' ? 'feed' : activeView);
+      }
+      setSelectedProductId(postId);
+      setActiveView('product_viewer');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [activeView],
+  );
+
+  const openMerchantStore = useCallback(
+    (merchantId: string, nextSubpage: StoreSubpage = 'channel') => {
+      setSelectedStoreMerchantId(merchantId);
+      setStoreSubpage(nextSubpage);
+      setActiveView('stores');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [],
+  );
+
   const handleNavigate = (view: ActiveView) => {
     if (view === 'studio' && !mp.isMerchantActive) {
-      setActiveView('stores');
+      openMerchantStore(selectedStoreMerchantId, 'channel');
       return;
+    }
+    if (view === 'sell') {
+      // Sell flow is merged into the merchant's Public Information & Support sub-page
+      openMerchantStore(selectedStoreMerchantId || mp.merchants[0]?.id || 'shapes_inc', 'info');
+      return;
+    }
+    if (view === 'stores') {
+      setStoreSubpage('channel');
     }
     if (view === 'ai') {
       shapesAi.markAiRead();
@@ -302,11 +342,13 @@ function ShapesShell() {
         (p) =>
           (reel.subcategory && p.subcategory === reel.subcategory) ||
           p.category === reel.category,
-      );
-    setFeedScope('all');
-    setActiveView('feed');
+      ) ||
+      combinedPosts[0];
     if (matchedPost) {
-      setInspectPostId(matchedPost.id);
+      openProductViewer(matchedPost.id);
+    } else {
+      setFeedScope('all');
+      setActiveView('feed');
     }
   };
 
@@ -365,8 +407,7 @@ function ShapesShell() {
     { id: 'profile', label: 'Profile', icon: User },
     { id: 'feed', label: 'Feed', icon: LayoutGrid },
     { id: 'reels', label: 'Reels', icon: Film },
-    { id: 'stores', label: 'Shapes Devices Info', icon: Store },
-    { id: 'sell', label: 'Sell via Store', icon: Tag },
+    { id: 'stores', label: 'Stores', icon: Store },
   ];
 
   return (
@@ -447,23 +488,59 @@ function ShapesShell() {
               deviceSubcategory={deviceSubcategory}
               onSelectDeviceSubcategory={setDeviceSubcategory}
               heroPage={cmsData.pages?.hero}
-              inspectPostId={inspectPostId}
-              onClearInspectPost={() => setInspectPostId(null)}
+              likedPostIds={mp.likedPostIds}
+              bagPostIds={mp.bagPostIds}
+              density={prefs.density}
+              onToggleLike={(p) => void mp.togglePostLike(p)}
+              onToggleBag={mp.toggleBagItem}
+              onOpenProductViewer={(post) => openProductViewer(post.id)}
+              onOpenMerchantStore={(merchantId) => openMerchantStore(merchantId, 'channel')}
+              onGoToSell={() =>
+                openMerchantStore(
+                  selectedStoreMerchantId || mp.merchants[0]?.id || 'shapes_inc',
+                  'info',
+                )
+              }
+              onGoToReels={(startIdx = 0) => {
+                setReelStartIndex(startIdx);
+                setActiveView('reels');
+              }}
+              onNotify={mp.notify}
+            />
+          )}
+
+          {activeView === 'product_viewer' && activeProductPost && (
+            <ProductViewerView
+              post={activeProductPost}
+              allPosts={combinedPosts}
+              allReels={combinedReels}
+              merchants={mp.merchants}
               likedPostIds={mp.likedPostIds}
               bagPostIds={mp.bagPostIds}
               isSignedIn={Boolean(mp.firebaseUser)}
-              density={prefs.density}
               defaultCity={prefs.defaultCity}
+              customerRequests={filteredCustomerRequests}
+              busyAction={mp.busyAction}
+              onBack={() => setActiveView(previousViewBeforeProduct)}
+              onSelectPost={(id) => openProductViewer(id)}
+              onOpenMerchantStore={(merchantId, sub = 'channel') =>
+                openMerchantStore(merchantId, sub)
+              }
               onToggleLike={(p) => void mp.togglePostLike(p)}
               onToggleBag={mp.toggleBagItem}
               onReserveNow={mp.placeOrder}
               onFetchComments={mp.fetchPostComments}
               onAddComment={mp.addPostComment}
-              onGoToSell={() => setActiveView('sell')}
-              onGoToReels={(startIdx = 0) => {
-                setReelStartIndex(startIdx);
+              onGoToReels={(idx) => {
+                setReelStartIndex(idx);
                 setActiveView('reels');
               }}
+              onGoToCalculator={() => setActiveView('calculator')}
+              onSignIn={() => void mp.signInWithGoogle()}
+              onSubmitSellRequest={mp.submitSellRequest}
+              onSubscribeMessages={mp.subscribeSellMessages}
+              onSendMessage={mp.sendSellMessage}
+              onRespondOffer={mp.customerRespondToOffer}
               onNotify={mp.notify}
             />
           )}
@@ -492,8 +569,7 @@ function ShapesShell() {
             <CalculatorView
               onSubmitToSell={(prefill) => {
                 setSellPrefill(prefill);
-                setSelectedSellMerchantId(mp.merchants[0]?.id || 'shapes_inc');
-                setActiveView('sell');
+                openMerchantStore(mp.merchants[0]?.id || 'shapes_inc', 'info');
               }}
             />
           )}
@@ -512,42 +588,36 @@ function ShapesShell() {
             />
           )}
 
-          {activeView === 'stores' && (
+          {(activeView === 'stores' || activeView === 'sell') && (
             <StoresView
               merchants={filteredMerchants}
+              allMerchants={mp.merchants}
               posts={combinedPosts}
+              reels={combinedReels}
+              selectedMerchantId={selectedStoreMerchantId}
+              initialSubpage={activeView === 'sell' ? 'info' : storeSubpage}
               aboutOverrides={cmsData.pages?.about}
-              isNativeAdminOrMerchant={mp.isNativeAdminOrMerchant}
-              viewAsCustomer={mp.viewAsCustomer}
-              setViewAsCustomer={mp.setViewAsCustomer}
-              onSelectStoreToSell={(merchantId) => {
-                setSelectedSellMerchantId(merchantId);
-                setActiveView('sell');
-              }}
-              onFilterFeedByMerchant={(merchantId) => {
-                setMerchantFilterId(merchantId);
-                setFeedScope('all');
-                setActiveView('feed');
-              }}
-              onNavigate={handleNavigate}
-            />
-          )}
-
-          {activeView === 'sell' && (
-            <SellViaStoreView
-              merchants={mp.merchants}
-              selectedMerchantId={selectedSellMerchantId}
               sellPrefill={sellPrefill}
               customerRequests={filteredCustomerRequests}
               isSignedIn={Boolean(mp.firebaseUser)}
               busyAction={mp.busyAction}
+              isNativeAdminOrMerchant={mp.isNativeAdminOrMerchant}
+              viewAsCustomer={mp.viewAsCustomer}
+              setViewAsCustomer={mp.setViewAsCustomer}
+              onSelectMerchant={(merchantId) => setSelectedStoreMerchantId(merchantId)}
+              onSubpageChange={setStoreSubpage}
+              onOpenProductViewer={(postId) => openProductViewer(postId)}
+              onGoToReels={(idx) => {
+                setReelStartIndex(idx);
+                setActiveView('reels');
+              }}
               onSignIn={() => void mp.signInWithGoogle()}
-              onSubmitRequest={mp.submitSellRequest}
+              onSubmitSellRequest={mp.submitSellRequest}
               onSubscribeMessages={mp.subscribeSellMessages}
               onSendMessage={mp.sendSellMessage}
               onRespondOffer={mp.customerRespondToOffer}
-              onGoToFeed={() => setActiveView('feed')}
-              onGoToCalculator={() => setActiveView('calculator')}
+              onNavigate={handleNavigate}
+              onNotify={mp.notify}
             />
           )}
 

@@ -35,6 +35,11 @@ interface SellViaStoreViewProps {
   onRespondOffer: (requestId: string, status: 'accepted' | 'declined') => Promise<void>;
   onGoToFeed: () => void;
   onGoToCalculator?: () => void;
+  embedded?: boolean;
+  hideHeaderBanner?: boolean;
+  lockedMerchantId?: string;
+  sectionTitle?: string;
+  sectionSubtitle?: string;
 }
 
 const STATUS_LABELS: Record<SellRequest['status'], string> = {
@@ -60,9 +65,14 @@ export function SellViaStoreView({
   onRespondOffer,
   onGoToFeed,
   onGoToCalculator,
+  embedded = false,
+  hideHeaderBanner = false,
+  lockedMerchantId,
+  sectionTitle,
+  sectionSubtitle,
 }: SellViaStoreViewProps) {
   const [merchantId, setMerchantId] = useState(
-    selectedMerchantId || merchants[0]?.id || '',
+    lockedMerchantId || selectedMerchantId || merchants[0]?.id || '',
   );
   const [gadgetTitle, setGadgetTitle] = useState('');
   const [category, setCategory] = useState<GadgetCategory>('Audio');
@@ -78,12 +88,14 @@ export function SellViaStoreView({
   const [chatInput, setChatInput] = useState('');
 
   useEffect(() => {
-    if (selectedMerchantId) {
+    if (lockedMerchantId) {
+      setMerchantId(lockedMerchantId);
+    } else if (selectedMerchantId) {
       setMerchantId(selectedMerchantId);
     } else if (!merchantId && merchants[0]?.id) {
       setMerchantId(merchants[0].id);
     }
-  }, [selectedMerchantId, merchantId, merchants]);
+  }, [lockedMerchantId, selectedMerchantId, merchantId, merchants]);
 
   useEffect(() => {
     if (!sellPrefill) return;
@@ -138,66 +150,105 @@ export function SellViaStoreView({
     setChatInput('');
   };
 
-  return (
-    <div className="space-y-8">
-      {/* Explicit Role Access Notice */}
-      <div className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="space-y-2 max-w-2xl">
-          <div className="flex items-center gap-2 text-xs font-medium text-[#D94E28]">
-            <Lock className="w-3.5 h-3.5" />
-            <span>Shapes Devices Consignment · Store-Mediated Relisting</span>
-          </div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#141413] dark:text-[#F4F4F0]">
-            Sell your gadget directly through Shapes Devices
-          </h1>
-          <p className="text-sm text-[#686763] dark:text-[#A1A19B] leading-relaxed">
-            Customers cannot post listings or reels directly on Shapes. Submit your gadget specs
-            below—Shapes Devices inspects, agrees on a price with you in direct chat, and relists it
-            under our official guarantee.
-          </p>
-        </div>
-        <div className="flex flex-col sm:flex-row md:flex-col items-stretch sm:items-center md:items-end gap-2 shrink-0">
-          <div className="flex items-center gap-2 text-xs text-[#686763] dark:text-[#A1A19B] bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg px-4 py-2.5">
-            <ShieldCheck className="w-4 h-4 text-[#141413] dark:text-[#F4F4F0]" />
-            <span>Flat 10% calibration fee</span>
-          </div>
-          {onGoToCalculator && (
-            <button
-              type="button"
-              onClick={onGoToCalculator}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#F7F7F5] dark:bg-[#232320] text-[#141413] dark:text-[#F4F4F0] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg hover:border-[#D94E28]"
-            >
-              <Calculator className="w-3.5 h-3.5 text-[#D94E28]" />
-              <span>Estimate with Price Calculator</span>
-            </button>
-          )}
-        </div>
-      </div>
+  const targetMerchant =
+    merchants.find((m) => m.id === (lockedMerchantId || merchantId)) || merchants[0];
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
-        {/* Left: Submit Gadget to Shapes Devices Form */}
+  const scopedRequests = lockedMerchantId
+    ? customerRequests.filter((r) => r.merchantId === lockedMerchantId)
+    : customerRequests;
+
+  return (
+    <div className={embedded ? 'space-y-5' : 'space-y-8'}>
+      {/* Explicit Role Access Notice */}
+      {!hideHeaderBanner && (
+        <div className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-2xl">
+            <div className="flex items-center gap-2 text-xs font-medium text-[#D94E28]">
+              <Lock className="w-3.5 h-3.5" />
+              <span>
+                {targetMerchant?.storeName || 'Shapes Devices'} Consignment · Store-Mediated
+                Relisting
+              </span>
+            </div>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#141413] dark:text-[#F4F4F0]">
+              {sectionTitle ||
+                `Sell or swap your gadget via ${targetMerchant?.storeName || 'Shapes Devices'}`}
+            </h2>
+            <p className="text-sm text-[#686763] dark:text-[#A1A19B] leading-relaxed">
+              {sectionSubtitle ||
+                `Submit your gadget specs below—${targetMerchant?.storeName || 'the store'} inspects, agrees on a price with you in direct chat, and relists it under verified protection.`}
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row md:flex-col items-stretch sm:items-center md:items-end gap-2 shrink-0">
+            <div className="flex items-center gap-2 text-xs text-[#686763] dark:text-[#A1A19B] bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg px-4 py-2.5">
+              <ShieldCheck className="w-4 h-4 text-[#141413] dark:text-[#F4F4F0]" />
+              <span>Flat {targetMerchant?.commissionRate ?? 10}% calibration fee</span>
+            </div>
+            {onGoToCalculator && (
+              <button
+                type="button"
+                onClick={onGoToCalculator}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#F7F7F5] dark:bg-[#232320] text-[#141413] dark:text-[#F4F4F0] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg hover:border-[#D94E28] whitespace-nowrap"
+              >
+                <Calculator className="w-3.5 h-3.5 text-[#D94E28]" />
+                <span>Estimate with Price Calculator</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div
+        className={`grid grid-cols-1 ${
+          embedded ? 'xl:grid-cols-12 gap-5' : 'lg:grid-cols-12 gap-6 sm:gap-8'
+        } items-start`}
+      >
+        {/* Left: Submit Gadget Form */}
         <form
           onSubmit={handleSubmit}
-          className="lg:col-span-6 bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-5 sm:p-6 space-y-4"
+          className={`${
+            embedded ? 'xl:col-span-6 p-4 sm:p-5' : 'lg:col-span-6 p-5 sm:p-6'
+          } bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl space-y-4`}
         >
-          <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F4F4F0]">
-            Submit Device to Shapes Devices
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-display text-base sm:text-lg font-semibold text-[#141413] dark:text-[#F4F4F0]">
+              Submit Device to {targetMerchant?.storeName || 'Store'}
+            </h3>
+            {hideHeaderBanner && onGoToCalculator && (
+              <button
+                type="button"
+                onClick={onGoToCalculator}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#D94E28] hover:underline whitespace-nowrap"
+              >
+                <Calculator className="w-3.5 h-3.5" />
+                <span>Calculator</span>
+              </button>
+            )}
+          </div>
 
-          <label className="block text-xs font-medium text-[#141413] dark:text-[#F4F4F0]">
-            Receiving Store Desk
-            <select
-              value={merchantId}
-              onChange={(e) => setMerchantId(e.target.value)}
-              className="mt-1.5 w-full px-3 py-2 text-sm bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg text-[#141413] dark:text-[#F4F4F0] focus:outline-none focus:border-[#141413] dark:focus:border-[#F4F4F0]"
-            >
-              {merchants.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.storeName} ({m.city} · {m.commissionRate}% flat fee)
-                </option>
-              ))}
-            </select>
-          </label>
+          {!lockedMerchantId ? (
+            <label className="block text-xs font-medium text-[#141413] dark:text-[#F4F4F0]">
+              Receiving Store Desk
+              <select
+                value={merchantId}
+                onChange={(e) => setMerchantId(e.target.value)}
+                className="mt-1.5 w-full px-3 py-2 text-sm bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg text-[#141413] dark:text-[#F4F4F0] focus:outline-none focus:border-[#141413] dark:focus:border-[#F4F4F0]"
+              >
+                {merchants.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.storeName} ({m.city} · {m.commissionRate}% flat fee)
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] text-xs">
+              <span className="text-[#686763] dark:text-[#A1A19B]">Receiving Store</span>
+              <span className="font-semibold text-[#141413] dark:text-[#F4F4F0]">
+                {targetMerchant?.storeName} · {targetMerchant?.commissionRate ?? 10}% fee
+              </span>
+            </div>
+          )}
 
           <label className="block text-xs font-medium text-[#141413] dark:text-[#F4F4F0]">
             Gadget Model &amp; Name
@@ -309,23 +360,28 @@ export function SellViaStoreView({
         </form>
 
         {/* Right: Customer's Requests & Live Merchant DM Thread */}
-        <div className="lg:col-span-6 bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl overflow-hidden flex flex-col min-h-[460px]">
+        <div
+          className={`${
+            embedded ? 'xl:col-span-6 min-h-[360px]' : 'lg:col-span-6 min-h-[460px]'
+          } bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl overflow-hidden flex flex-col`}
+        >
           <div className="px-5 py-4 border-b border-[#E4E4E0] dark:border-[#2A2A27] flex items-center justify-between gap-4">
             <div className="flex items-center gap-2">
               <MessageSquare className="w-4 h-4 text-[#141413] dark:text-[#F4F4F0]" />
-              <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F4F4F0]">
+              <h3 className="font-display text-base sm:text-lg font-semibold text-[#141413] dark:text-[#F4F4F0]">
                 Your Store Inquiries
-              </h2>
+              </h3>
             </div>
             <span className="font-mono text-xs text-[#686763] dark:text-[#A1A19B] tabular-nums">
-              {customerRequests.length} active
+              {scopedRequests.length} active
             </span>
           </div>
 
           {!isSignedIn ? (
             <div className="p-8 text-center space-y-3 my-auto">
               <p className="text-sm text-[#686763] dark:text-[#A1A19B]">
-                Sign in with Google to track your sell requests and chat with merchant stores.
+                Sign in with Google to track your sell requests and chat with{' '}
+                {targetMerchant?.storeName || 'verified stores'}.
               </p>
               <button
                 type="button"
@@ -335,20 +391,20 @@ export function SellViaStoreView({
                 Sign in
               </button>
             </div>
-          ) : customerRequests.length === 0 ? (
+          ) : scopedRequests.length === 0 ? (
             <div className="p-8 text-center space-y-2 my-auto">
               <p className="font-display text-base font-semibold text-[#141413] dark:text-[#F4F4F0]">
                 No inquiries sent yet
               </p>
               <p className="text-sm text-[#686763] dark:text-[#A1A19B]">
-                Fill out the form on the left to message a verified store about a gadget you want
-                to sell.
+                Submit the form to message {targetMerchant?.storeName || 'this store'} about a
+                gadget you want to sell or swap.
               </p>
             </div>
           ) : (
             <div className="flex-1 flex flex-col">
               <div className="px-4 py-2.5 border-b border-[#F0F0EC] dark:border-[#262623] flex items-center gap-2 overflow-x-auto bg-[#FAF9F6] dark:bg-[#141413]">
-                {customerRequests.map((req) => (
+                {scopedRequests.map((req) => (
                   <button
                     key={req.id}
                     type="button"

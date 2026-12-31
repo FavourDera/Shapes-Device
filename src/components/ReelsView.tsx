@@ -13,7 +13,6 @@ import {
   ShoppingBag,
   Sparkles,
   Store,
-  Tag,
   User,
   Volume2,
   VolumeX,
@@ -108,8 +107,7 @@ export function ReelsView({
     { id: 'profile', label: 'Profile', icon: User },
     { id: 'feed', label: 'Feed', icon: LayoutGrid },
     { id: 'reels', label: 'Reels', icon: Film },
-    { id: 'stores', label: 'Shapes Devices Info', icon: Store },
-    { id: 'sell', label: 'Sell via Store', icon: Tag },
+    { id: 'stores', label: 'Stores', icon: Store },
   ];
 
   if (!current) {
@@ -384,11 +382,17 @@ export function ReelsView({
             <button
               type="button"
               onClick={() => onNavigate('ai')}
-              aria-label="Ask Shapes AI"
+              aria-label={hasUnreadAi ? 'Ask Shapes AI (unread notification)' : 'Ask Shapes AI'}
               title="Shapes AI"
-              className="w-9 h-9 rounded-full inline-flex items-center justify-center text-white/90 hover:bg-white/15 hover:text-white transition-colors"
+              className="relative w-9 h-9 rounded-full inline-flex items-center justify-center text-white/90 hover:bg-white/15 hover:text-white transition-colors"
             >
               <Sparkles className="w-5 h-5" />
+              {hasUnreadAi && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#D94E28] ring-2 ring-[#191918]"
+                />
+              )}
             </button>
           </div>
         </div>

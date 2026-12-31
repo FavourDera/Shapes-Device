@@ -143,8 +143,13 @@ export function useMarketplace() {
 
         if (!merchantsSnap.empty) {
           const loadedMerchants = merchantsSnap.docs.map((d) => d.data() as MerchantStore);
-          const hasShapes = loadedMerchants.some((m) => m.id === 'shapes_inc');
-          setMerchants(hasShapes ? loadedMerchants : INITIAL_MERCHANTS);
+          const mergedMap = new Map<string, MerchantStore>();
+          for (const seed of INITIAL_MERCHANTS) mergedMap.set(seed.id, seed);
+          for (const remote of loadedMerchants) {
+            const seed = mergedMap.get(remote.id);
+            mergedMap.set(remote.id, seed ? { ...seed, ...remote } : remote);
+          }
+          setMerchants(Array.from(mergedMap.values()));
         }
         if (!postsSnap.empty) {
           setPosts(postsSnap.docs.map((d) => d.data() as GadgetPost));
@@ -174,8 +179,13 @@ export function useMarketplace() {
       (snap) => {
         if (!snap.empty) {
           const loadedMerchants = snap.docs.map((d) => d.data() as MerchantStore);
-          const hasShapes = loadedMerchants.some((m) => m.id === 'shapes_inc');
-          setMerchants(hasShapes ? loadedMerchants : INITIAL_MERCHANTS);
+          const mergedMap = new Map<string, MerchantStore>();
+          for (const seed of INITIAL_MERCHANTS) mergedMap.set(seed.id, seed);
+          for (const remote of loadedMerchants) {
+            const seed = mergedMap.get(remote.id);
+            mergedMap.set(remote.id, seed ? { ...seed, ...remote } : remote);
+          }
+          setMerchants(Array.from(mergedMap.values()));
         }
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'merchants'),

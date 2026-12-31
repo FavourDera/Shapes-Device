@@ -98,6 +98,48 @@ export interface UserProfile {
   updatedAt?: unknown;
 }
 
+export interface MerchantLocation {
+  id: string;
+  name: string;
+  city: string;
+  address: string;
+  hours: string;
+  phone: string;
+  services: string[];
+}
+
+export interface MerchantVideo {
+  id: string;
+  merchantId: string;
+  title: string;
+  summary: string;
+  duration: string;
+  thumbnailUrl: string;
+  videoUrl?: string;
+  linkedPostId?: string;
+  viewsCount: number;
+  publishedAt: string;
+}
+
+export interface CommunityPriceItem {
+  id: string;
+  model: string;
+  condition: string;
+  spec: string;
+  price: number;
+  availability: 'In Stock' | 'Low Stock' | 'Pre-Order';
+}
+
+export interface MerchantCommunityPost {
+  id: string;
+  merchantId: string;
+  type: 'text' | 'price_list';
+  title: string;
+  body: string;
+  postedAt: string;
+  priceItems?: CommunityPriceItem[];
+}
+
 export interface MerchantStore {
   id: string;
   ownerUid: string;
@@ -111,6 +153,19 @@ export interface MerchantStore {
   status: 'verified' | 'suspended';
   listingsCount: number;
   createdAt?: unknown;
+  logoText?: string;
+  accentColor?: string;
+  legalName?: string;
+  founded?: string;
+  headquarters?: string;
+  supportEmail?: string;
+  warranty?: string;
+  returnPolicy?: string;
+  consignmentTerms?: string;
+  rulesAndRegulations?: string[];
+  locations?: MerchantLocation[];
+  videos?: MerchantVideo[];
+  communityPosts?: MerchantCommunityPost[];
 }
 
 export interface GadgetPost {
@@ -314,6 +369,7 @@ export interface SellPrefill {
 export type ActiveView =
   | 'profile'
   | 'feed'
+  | 'product_viewer'
   | 'news'
   | 'delivery'
   | 'price_tracker'
