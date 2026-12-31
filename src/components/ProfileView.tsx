@@ -1,22 +1,39 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BadgeCheck,
   Bell,
   Check,
-  Lock,
+  ChevronDown,
+  ChevronRight,
+  Film,
+  Inbox,
+  Link2,
   LogOut,
   MapPin,
-  Moon,
+  MessageSquare,
+  MoreVertical,
   Package,
+  Radio,
+  Search,
+  Settings,
+  Share2,
+  ShieldCheck,
   ShoppingBag,
-  SlidersHorizontal,
+  Sparkles,
   Store,
-  Sun,
   Tag,
+  ThumbsUp,
+  Trash2,
   User as UserIcon,
+  X,
 } from 'lucide-react';
 import type {
   ActiveView,
   GadgetOrder,
+  GadgetPost,
+  GadgetReel,
+  GadgetRequest,
+  MerchantEnquiry,
   MerchantStore,
   OrderStatus,
   ReferralCode,
@@ -24,25 +41,47 @@ import type {
   UserProfile,
 } from '../types/marketplace';
 import type { UserPreferences } from '../hooks/useUserPreferences';
+import type { SettingsPanelId } from './SettingsView';
 import { SafeImage } from './SafeImage';
 import { ReferralNetworkPanel } from './ReferralNetworkPanel';
+import {
+  copyTextToClipboard,
+  getMerchantPriceListUrl,
+  getMerchantProfileUrl,
+} from '../utils/storeLinks';
+
+type LibraryFilter = 'recent' | 'bag' | 'orders' | 'requests' | 'enquiries' | 'referrals' | 'listings';
+type ProfileDrawer = 'none' | 'notifications' | 'liked' | 'orders' | 'enquiries' | 'referrals' | 'listings';
 
 interface ProfileViewProps {
   userProfile: UserProfile | null;
   prefs: UserPreferences;
-  onUpdatePref: <K extends keyof UserPreferences>(key: K, val: UserPreferences[K]) => void;
-  onToggleTheme: () => void;
+  posts: GadgetPost[];
+  reels: GadgetReel[];
+  bagPosts: GadgetPost[];
+  likedPostIds: Record<string, boolean>;
+  likedReelIds: Record<string, boolean>;
   likedCount: number;
   bagCount: number;
   customerRequests: SellRequest[];
   customerOrders: GadgetOrder[];
+  gadgetRequests: GadgetRequest[];
+  customerEnquiries: MerchantEnquiry[];
+  merchantEnquiries: MerchantEnquiry[];
+  merchantOrders: GadgetOrder[];
   merchants: MerchantStore[];
   ownedMerchants: MerchantStore[];
   referralCodes: ReferralCode[];
+  hasUnreadAi: boolean;
+  isNativeAdminOrMerchant: boolean;
+  isMerchantActive: boolean;
+  viewAsCustomer: boolean;
+  setViewAsCustomer: (val: boolean) => void;
   busyAction: string | null;
+  onUpdatePref: <K extends keyof UserPreferences>(key: K, val: UserPreferences[K]) => void;
+  onRemoveRecentPost: (postId: string) => void;
   onSignIn: () => void;
   onSignOut: () => Promise<void>;
-  onUpdateDisplayName: (name: string) => Promise<void>;
   onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
   onGenerateReferralCode: (note?: string, preferredMerchantId?: string) => Promise<ReferralCode | null>;
   onRevokeReferralCode: (code: string) => Promise<void>;
@@ -54,570 +93,1121 @@ interface ProfileViewProps {
     specialty: string;
     bio: string;
   }) => Promise<{ ok: boolean; error?: string; merchantId?: string }>;
-  onOpenMerchantStore: (merchantId: string) => void;
+  onOpenProductViewer: (postId: string) => void;
+  onGoToReels: (startIdx?: number) => void;
+  onOpenMerchantStore: (merchantId: string, subpage?: 'channel' | 'info' | 'rules') => void;
+  onOpenSettings: (panel?: SettingsPanelId) => void;
+  onOpenSearch: () => void;
   onNavigate: (view: ActiveView) => void;
   onOpenBag: () => void;
   onNotify: (msg: string) => void;
 }
 
+function buildHandle(profile: UserProfile | null, primaryStore?: MerchantStore): string {
+  if (primaryStore?.handle) return `@${primaryStore.handle.replace(/^@/, '')}`;
+  if (!profile) return '@guest';
+  const base = (profile.email.split('@')[0] || profile.displayName)
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '');
+  return `@${base || 'shapesuser'}`;
+}
+
 export function ProfileView({
   userProfile,
   prefs,
-  onUpdatePref,
-  onToggleTheme,
+  posts,
+  reels,
+  bagPosts,
+  likedPostIds,
+  likedReelIds,
   likedCount,
   bagCount,
   customerRequests,
   customerOrders,
+  gadgetRequests,
+  customerEnquiries,
+  merchantEnquiries,
+  merchantOrders,
   merchants,
   ownedMerchants,
   referralCodes,
+  hasUnreadAi,
+  isNativeAdminOrMerchant,
+  isMerchantActive,
+  viewAsCustomer,
+  setViewAsCustomer,
   busyAction,
+  onUpdatePref,
+  onRemoveRecentPost,
   onSignIn,
   onSignOut,
-  onUpdateDisplayName,
   onUpdateOrderStatus,
   onGenerateReferralCode,
   onRevokeReferralCode,
   onRedeemReferralCode,
+  onOpenProductViewer,
+  onGoToReels,
   onOpenMerchantStore,
+  onOpenSettings,
+  onOpenSearch,
   onNavigate,
   onOpenBag,
   onNotify,
 }: ProfileViewProps) {
-  const [nameDraft, setNameDraft] = useState(userProfile?.displayName || '');
-  const [cityDraft, setCityDraft] = useState(prefs.defaultCity);
-  const [savingName, setSavingName] = useState(false);
+  const [accountsMenuOpen, setAccountsMenuOpen] = useState(false);
+  const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('recent');
+  const [activeDrawer, setActiveDrawer] = useState<ProfileDrawer>('none');
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setNameDraft(userProfile?.displayName || '');
-  }, [userProfile?.displayName]);
+    if (!accountsMenuOpen) return;
+    const onClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setAccountsMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onClickOutside);
+    return () => window.removeEventListener('mousedown', onClickOutside);
+  }, [accountsMenuOpen]);
 
   useEffect(() => {
-    setCityDraft(prefs.defaultCity);
-  }, [prefs.defaultCity]);
+    if (activeDrawer === 'none') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveDrawer('none');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeDrawer]);
 
-  const handleSaveName = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!nameDraft.trim()) return;
-    setSavingName(true);
-    await onUpdateDisplayName(nameDraft);
-    onUpdatePref('defaultCity', cityDraft.trim());
-    setSavingName(false);
-  };
+  const primaryStore = ownedMerchants[0] || (isMerchantActive ? merchants[0] : undefined);
+  const showMerchantIdentity = Boolean(isMerchantActive && primaryStore);
+  const handleText = buildHandle(userProfile, showMerchantIdentity ? primaryStore : undefined);
 
-  if (!userProfile) {
-    return (
-      <div className="max-w-2xl mx-auto bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-6 sm:p-10 text-center space-y-6">
-        <div className="w-14 h-14 rounded-full bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] flex items-center justify-center mx-auto text-[#141413] dark:text-[#F4F4F0]">
-          <UserIcon className="w-6 h-6" />
-        </div>
-        <h1 className="font-display text-2xl font-bold text-[#141413] dark:text-[#F4F4F0]">
-          Profile &amp; Preferences
-        </h1>
+  const likedPosts = useMemo(
+    () => posts.filter((p) => likedPostIds[p.id]),
+    [posts, likedPostIds],
+  );
+  const likedReels = useMemo(
+    () => reels.filter((r) => likedReelIds[r.id]),
+    [reels, likedReelIds],
+  );
 
-        {/* Visitor Appearance Quick Toggle */}
-        <div className="flex items-center justify-between bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg p-4 text-left">
-          <div>
-            <p className="text-xs font-semibold text-[#141413] dark:text-[#F4F4F0]">
-              Appearance Theme
-            </p>
-            <p className="text-xs text-[#686763] dark:text-[#A1A19B]">
-              Switch between light paper and studio dark mode.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium bg-white dark:bg-[#191918] text-[#141413] dark:text-[#F4F4F0] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg"
-          >
-            {prefs.theme === 'dark' ? (
-              <>
-                <Sun className="w-3.5 h-3.5" />
-                <span>Light</span>
-              </>
-            ) : (
-              <>
-                <Moon className="w-3.5 h-3.5" />
-                <span>Dark</span>
-              </>
-            )}
-          </button>
-        </div>
+  const ownedStoreIds = useMemo(() => new Set(ownedMerchants.map((m) => m.id)), [ownedMerchants]);
+  const myListings = useMemo(
+    () => posts.filter((p) => ownedStoreIds.has(p.merchantId)),
+    [posts, ownedStoreIds],
+  );
 
-        <button
-          type="button"
-          onClick={onSignIn}
-          className="px-5 py-2.5 text-sm font-medium bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] rounded-lg hover:bg-[#2A2A28] dark:hover:bg-white transition-colors"
-        >
-          Sign in with Google
-        </button>
-      </div>
-    );
-  }
+  const historyPosts = useMemo(() => {
+    const byId = new Map(posts.map((p) => [p.id, p]));
+    const recent = prefs.recentPostIds
+      .map((id) => byId.get(id))
+      .filter((p): p is GadgetPost => Boolean(p));
+    if (recent.length > 0) return recent;
+    return posts.slice(0, 6);
+  }, [posts, prefs.recentPostIds]);
+
+  const hasTrueHistory = prefs.recentPostIds.length > 0;
+
+  const openLeadsCount = useMemo(
+    () =>
+      merchantEnquiries.filter((e) => e.status === 'new' || e.status === 'contacted').length +
+      gadgetRequests.filter((r) => r.status === 'open').length,
+    [merchantEnquiries, gadgetRequests],
+  );
+
+  const notificationItems = useMemo(() => {
+    const list: { id: string; title: string; subtitle: string; onClick: () => void }[] = [];
+    if (hasUnreadAi) {
+      list.push({
+        id: 'ai',
+        title: 'Shapes AI reply ready',
+        subtitle: 'Open assistant chat',
+        onClick: () => onNavigate('ai'),
+      });
+    }
+    customerOrders.slice(0, 3).forEach((ord) => {
+      list.push({
+        id: `ord-${ord.id}`,
+        title: ord.itemTitle,
+        subtitle: `${ord.status} · ${ord.merchantName}`,
+        onClick: () => onNavigate('delivery'),
+      });
+    });
+    if (showMerchantIdentity) {
+      merchantEnquiries
+        .filter((e) => e.status === 'new')
+        .slice(0, 3)
+        .forEach((enq) => {
+          list.push({
+            id: `enq-${enq.id}`,
+            title: `New enquiry: ${enq.itemModel}`,
+            subtitle: `${enq.customerName} · ${enq.deliveryCity || 'Nigeria'}`,
+            onClick: () => onNavigate('studio'),
+          });
+        });
+      merchantOrders.slice(0, 2).forEach((ord) => {
+        list.push({
+          id: `mord-${ord.id}`,
+          title: `Store order: ${ord.itemTitle}`,
+          subtitle: `${ord.status} · $${ord.price.toLocaleString()}`,
+          onClick: () => onNavigate('studio'),
+        });
+      });
+    } else {
+      gadgetRequests
+        .filter((r) => r.status === 'open')
+        .slice(0, 2)
+        .forEach((req) => {
+          list.push({
+            id: `req-${req.id}`,
+            title: req.modelTitle,
+            subtitle: `Request open · ${req.deliveryCity}`,
+            onClick: () => onNavigate('request_gadget'),
+          });
+        });
+    }
+    return list;
+  }, [
+    hasUnreadAi,
+    customerOrders,
+    showMerchantIdentity,
+    merchantEnquiries,
+    merchantOrders,
+    gadgetRequests,
+    onNavigate,
+  ]);
+
+  const badgeCount = notificationItems.length;
+
+  const libraryRows = useMemo(() => {
+    const firstLikedImg = likedPosts[0]?.imageUrl || likedReels[0]?.posterUrl;
+    const firstBagImg = bagPosts[0]?.imageUrl;
+    const firstOrderImg = customerOrders[0]?.itemImageUrl;
+    const firstListingImg = myListings[0]?.imageUrl;
+
+    const rows: {
+      id: string;
+      group: LibraryFilter;
+      title: string;
+      subtitle: string;
+      thumbUrl?: string;
+      icon: typeof ThumbsUp;
+      onClick: () => void;
+    }[] = [
+      {
+        id: 'liked',
+        group: 'recent',
+        title: 'Liked items',
+        subtitle: `${prefs.privacyPublicActivity ? 'Public' : 'Private'} · ${likedCount} ${likedCount === 1 ? 'item' : 'items'}`,
+        thumbUrl: firstLikedImg,
+        icon: ThumbsUp,
+        onClick: () => setActiveDrawer('liked'),
+      },
+      {
+        id: 'bag',
+        group: 'bag',
+        title: 'Saved Bag',
+        subtitle: `${bagCount} ${bagCount === 1 ? 'device' : 'devices'} ready to checkout`,
+        thumbUrl: firstBagImg,
+        icon: ShoppingBag,
+        onClick: onOpenBag,
+      },
+      {
+        id: 'orders',
+        group: 'orders',
+        title: 'Purchases & orders',
+        subtitle: `${customerOrders.length} ${customerOrders.length === 1 ? 'order' : 'orders'}`,
+        thumbUrl: firstOrderImg,
+        icon: Package,
+        onClick: () => setActiveDrawer('orders'),
+      },
+      {
+        id: 'requests',
+        group: 'requests',
+        title: 'Gadget requests',
+        subtitle: `${gadgetRequests.length} active or past`,
+        icon: Radio,
+        onClick: () => onNavigate('request_gadget'),
+      },
+      {
+        id: 'enquiries',
+        group: 'enquiries',
+        title: 'Direct enquiries',
+        subtitle: `${showMerchantIdentity ? merchantEnquiries.length : customerEnquiries.length} threads`,
+        icon: MessageSquare,
+        onClick: () => setActiveDrawer('enquiries'),
+      },
+      {
+        id: 'sell_inquiries',
+        group: 'requests',
+        title: 'Sell & trade-in inquiries',
+        subtitle: `${customerRequests.length} submitted`,
+        icon: Tag,
+        onClick: () => onNavigate('sell'),
+      },
+      {
+        id: 'referrals',
+        group: 'referrals',
+        title: showMerchantIdentity ? 'Referral codes & lineage' : 'Become a verified merchant',
+        subtitle: showMerchantIdentity
+          ? `${referralCodes.length} issued verification codes`
+          : 'Referral code required',
+        icon: ShieldCheck,
+        onClick: () => setActiveDrawer('referrals'),
+      },
+    ];
+
+    if (showMerchantIdentity && primaryStore) {
+      rows.unshift(
+        {
+          id: 'my_listings',
+          group: 'listings',
+          title: 'Store listings',
+          subtitle: `${myListings.length} active on ${primaryStore.storeName}`,
+          thumbUrl: firstListingImg,
+          icon: Store,
+          onClick: () => setActiveDrawer('listings'),
+        },
+        {
+          id: 'copy_profile_link',
+          group: 'listings',
+          title: 'Copy profile link',
+          subtitle: 'Share on WhatsApp or Telegram',
+          icon: Share2,
+          onClick: () => {
+            const url = getMerchantProfileUrl(primaryStore.id);
+            void copyTextToClipboard(url).then((ok) =>
+              onNotify(ok ? 'Store profile link copied.' : url),
+            );
+          },
+        },
+        {
+          id: 'copy_price_list_link',
+          group: 'listings',
+          title: 'Copy price list link',
+          subtitle: 'Opens directly on your Price Lists',
+          icon: Link2,
+          onClick: () => {
+            const url = getMerchantPriceListUrl(primaryStore.id);
+            void copyTextToClipboard(url).then((ok) =>
+              onNotify(ok ? 'Price list link copied.' : url),
+            );
+          },
+        },
+        {
+          id: 'leads',
+          group: 'enquiries',
+          title: 'Merchant leads inbox',
+          subtitle: `${openLeadsCount} open buyer leads`,
+          icon: Inbox,
+          onClick: () => onNavigate('studio'),
+        },
+      );
+    }
+
+    if (libraryFilter === 'recent') return rows;
+    return rows.filter((r) => r.group === libraryFilter);
+  }, [
+    likedPosts,
+    likedReels,
+    bagPosts,
+    customerOrders,
+    myListings,
+    prefs.privacyPublicActivity,
+    likedCount,
+    bagCount,
+    gadgetRequests.length,
+    showMerchantIdentity,
+    merchantEnquiries.length,
+    customerEnquiries.length,
+    customerRequests.length,
+    referralCodes.length,
+    primaryStore,
+    openLeadsCount,
+    libraryFilter,
+    onOpenBag,
+    onNavigate,
+  ]);
+
+  const filterChips: { id: LibraryFilter; label: string }[] = [
+    { id: 'recent', label: 'Recent' },
+    { id: 'bag', label: 'Saved Bag' },
+    { id: 'orders', label: 'Orders' },
+    { id: 'requests', label: 'Requests' },
+    { id: 'enquiries', label: 'Enquiries' },
+    ...(showMerchantIdentity ? [{ id: 'listings' as const, label: 'Listings' }] : []),
+    { id: 'referrals', label: 'Referrals' },
+  ];
+
+  const reelThumbs = reels.slice(0, 3);
 
   return (
-    <div className="space-y-8">
-      {/* Customer Identity Banner */}
-      <section className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-5 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="flex items-center gap-4 min-w-0">
-          {userProfile.photoURL ? (
-            <SafeImage
-              src={userProfile.photoURL}
-              alt={userProfile.displayName}
-              className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-cover border border-[#E4E4E0] dark:border-[#2A2A27] shrink-0"
-            />
-          ) : (
-            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] font-display text-lg font-bold flex items-center justify-center shrink-0">
-              {userProfile.displayName.slice(0, 2).toUpperCase()}
-            </div>
-          )}
-          <div className="min-w-0 space-y-1">
-            <h1 className="font-display text-xl sm:text-2xl font-bold text-[#141413] dark:text-[#F4F4F0] truncate">
-              {userProfile.displayName}
-            </h1>
-            <p className="text-xs text-[#686763] dark:text-[#A1A19B] truncate">
-              {userProfile.email} ·{' '}
-              <span className="font-semibold text-[#D94E28] capitalize">
-                {userProfile.role === 'admin'
-                  ? 'Platform Admin'
-                  : userProfile.role === 'merchant'
-                  ? 'Verified Merchant'
-                  : 'Customer Account'}
-              </span>
-              {userProfile.referredByName ? ` · Verified by ${userProfile.referredByName}` : ''}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          {(userProfile.role === 'merchant' || userProfile.role === 'admin') && (
-            <button
-              type="button"
-              onClick={() => onNavigate('studio')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#D94E28] text-white rounded-lg hover:bg-[#BF411F] transition-colors whitespace-nowrap"
-            >
-              <Store className="w-3.5 h-3.5" />
-              <span>Merchant Studio</span>
-            </button>
-          )}
-
+    <div className="max-w-5xl mx-auto space-y-6">
+      {/* Top Bar matching reference: Accounts ⌄ on left | Bell, Search, Settings gear on right */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="relative" ref={menuRef}>
           <button
             type="button"
-            onClick={() => onNavigate('stores')}
-            className="px-4 py-2 text-xs font-medium bg-[#F7F7F5] dark:bg-[#232320] text-[#141413] dark:text-[#F4F4F0] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg hover:bg-[#EBEBE6] dark:hover:bg-[#2C2C28] transition-colors whitespace-nowrap"
+            onClick={() => setAccountsMenuOpen((o) => !o)}
+            aria-expanded={accountsMenuOpen}
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EBEBE6] dark:bg-[#232320] hover:bg-[#E0E0DA] dark:hover:bg-[#2C2C28] text-sm font-semibold text-[#141413] dark:text-[#F4F4F0] transition-colors"
           >
-            Browse Stores
+            <span>Accounts</span>
+            <ChevronDown className="w-4 h-4" />
           </button>
 
-          <button
-            type="button"
-            onClick={() => void onSignOut()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#F7F7F5] dark:bg-[#232320] text-[#141413] dark:text-[#F4F4F0] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg hover:bg-[#EBEBE6] dark:hover:bg-[#2C2C28] transition-colors whitespace-nowrap"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sign out</span>
-          </button>
-        </div>
-      </section>
-
-      {/* Distinct Account Role Privileges & Next Steps */}
-      <section className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-5 sm:p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F0F0EC] dark:border-[#262623] pb-4">
-          <div className="flex items-center gap-2">
-            <Lock className="w-4 h-4 text-[#D94E28]" />
-            <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F4F4F0]">
-              {userProfile.role === 'merchant' || userProfile.role === 'admin'
-                ? 'Merchant Privileges & Publishing Access'
-                : 'Customer Privileges & Next Steps'}
-            </h2>
-          </div>
-          {userProfile.role === 'merchant' || userProfile.role === 'admin' ? (
-            <button
-              type="button"
-              onClick={() => onNavigate('studio')}
-              className="px-3.5 py-2 text-xs font-medium bg-[#D94E28] text-white rounded-lg hover:bg-[#BF411F] transition-colors whitespace-nowrap"
-            >
-              Publish Devices &amp; Reels
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onNavigate('sell')}
-              className="px-3.5 py-2 text-xs font-medium bg-[#D94E28] text-white rounded-lg hover:bg-[#BF411F] transition-colors whitespace-nowrap"
-            >
-              Sell / Trade-In via Store
-            </button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs leading-relaxed">
-          <div className="p-4 rounded-lg bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] space-y-1">
-            <p className="font-semibold text-[#141413] dark:text-[#F4F4F0]">
-              Buy, Like, Comment &amp; Share
-            </p>
-            <p className="text-[#686763] dark:text-[#A1A19B]">
-              Signed-in accounts can reserve devices, check out, comment on listings, like posts &amp;
-              reels, and share across platforms.
-            </p>
-          </div>
-          <div className="p-4 rounded-lg bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] space-y-1">
-            <p className="font-semibold text-[#141413] dark:text-[#F4F4F0]">
-              {userProfile.role === 'merchant' || userProfile.role === 'admin'
-                ? 'Post Devices & Hardware Reels'
-                : 'Referral-Only Merchant Upgrade'}
-            </p>
-            <p className="text-[#686763] dark:text-[#A1A19B]">
-              {userProfile.role === 'merchant' || userProfile.role === 'admin'
-                ? 'List your devices and upload 9:16 reels from Merchant Studio for customers and other merchants to buy.'
-                : 'Direct posting is reserved for verified merchants. Enter a referral verification code below to unlock your store.'}
-            </p>
-          </div>
-          <div className="p-4 rounded-lg bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] space-y-1">
-            <p className="font-semibold text-[#141413] dark:text-[#F4F4F0]">
-              {userProfile.role === 'merchant' || userProfile.role === 'admin'
-                ? 'Traceable Referral Verification'
-                : 'Live Delivery & Protection'}
-            </p>
-            <p className="text-[#686763] dark:text-[#A1A19B]">
-              {userProfile.role === 'merchant' || userProfile.role === 'admin'
-                ? 'Generate single-use verification codes below to onboard trusted partners with full accountability lineage.'
-                : 'Track couriers on Google Maps in Delivery, monitor prices, and buy with Shapes Devices buyer protection.'}
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Referral Upgrade (Customers) OR Referral Code Generator & Accountability Network (Merchants/Admins) */}
-      <ReferralNetworkPanel
-        userProfile={userProfile}
-        merchants={merchants}
-        ownedMerchants={ownedMerchants}
-        referralCodes={referralCodes}
-        busyAction={busyAction}
-        onGenerateCode={onGenerateReferralCode}
-        onRevokeCode={onRevokeReferralCode}
-        onRedeemAndUpgrade={onRedeemReferralCode}
-        onOpenMerchantStudio={() => onNavigate('studio')}
-        onOpenMerchantStore={onOpenMerchantStore}
-        onNotify={onNotify}
-      />
-
-      {/* Metrics Row */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-4 space-y-1">
-          <p className="text-xs text-[#686763] dark:text-[#A1A19B]">Liked Items</p>
-          <p className="font-mono text-2xl font-semibold text-[#141413] dark:text-[#F4F4F0] tabular-nums">
-            {likedCount}
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={onOpenBag}
-          className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-4 space-y-1 text-left hover:border-[#141413] dark:hover:border-[#F4F4F0] transition-colors"
-        >
-          <p className="text-xs text-[#686763] dark:text-[#A1A19B] flex items-center justify-between">
-            <span>Saved in Bag</span>
-            <ShoppingBag className="w-3.5 h-3.5" />
-          </p>
-          <p className="font-mono text-2xl font-semibold text-[#141413] dark:text-[#F4F4F0] tabular-nums">
-            {bagCount}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('sell')}
-          className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-4 space-y-1 text-left hover:border-[#141413] dark:hover:border-[#F4F4F0] transition-colors"
-        >
-          <p className="text-xs text-[#686763] dark:text-[#A1A19B] flex items-center justify-between">
-            <span>Sell Inquiries</span>
-            <Tag className="w-3.5 h-3.5" />
-          </p>
-          <p className="font-mono text-2xl font-semibold text-[#141413] dark:text-[#F4F4F0] tabular-nums">
-            {customerRequests.length}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('delivery')}
-          className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-4 space-y-1 text-left hover:border-[#141413] dark:hover:border-[#F4F4F0] transition-colors"
-        >
-          <p className="text-xs text-[#686763] dark:text-[#A1A19B] flex items-center justify-between">
-            <span>Orders</span>
-            <Package className="w-3.5 h-3.5" />
-          </p>
-          <p className="font-mono text-2xl font-semibold text-[#141413] dark:text-[#F4F4F0] tabular-nums">
-            {customerOrders.length}
-          </p>
-        </button>
-      </section>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left: User Account Settings & Customizations */}
-        <div className="lg:col-span-5 space-y-6">
-          <form
-            onSubmit={handleSaveName}
-            className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-5 sm:p-6 space-y-4"
-          >
-            <div className="flex items-center gap-2">
-              <SlidersHorizontal className="w-4 h-4 text-[#D94E28]" />
-              <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F4F4F0]">
-                Account Settings &amp; Customizations
-              </h2>
-            </div>
-
-            <label className="block text-xs font-medium text-[#141413] dark:text-[#F4F4F0]">
-              Display Name
-              <input
-                type="text"
-                required
-                minLength={1}
-                maxLength={80}
-                value={nameDraft}
-                onChange={(e) => setNameDraft(e.target.value)}
-                className="mt-1.5 w-full px-3 py-2 text-sm bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg text-[#141413] dark:text-[#F4F4F0] focus:outline-none focus:border-[#141413] dark:focus:border-[#F4F4F0]"
-              />
-            </label>
-
-            <label className="block text-xs font-medium text-[#141413] dark:text-[#F4F4F0]">
-              Default Delivery City
-              <input
-                type="text"
-                maxLength={100}
-                value={cityDraft}
-                onChange={(e) => setCityDraft(e.target.value)}
-                placeholder="e.g., Zurich, Berlin, Austin"
-                className="mt-1.5 w-full px-3 py-2 text-sm bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg text-[#141413] dark:text-[#F4F4F0] focus:outline-none focus:border-[#141413] dark:focus:border-[#F4F4F0]"
-              />
-            </label>
-
-            <button
-              type="submit"
-              disabled={savingName}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] rounded-lg hover:bg-[#2A2A28] dark:hover:bg-white disabled:opacity-50"
-            >
-              <Check className="w-3.5 h-3.5" />
-              <span>{savingName ? 'Saving...' : 'Save Account Details'}</span>
-            </button>
-
-            {/* Appearance & Density Customizations */}
-            <div className="pt-4 border-t border-[#F0F0EC] dark:border-[#262623] space-y-4">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-xs font-semibold text-[#141413] dark:text-[#F4F4F0]">
-                    Theme Mode
-                  </p>
-                  <p className="text-xs text-[#686763] dark:text-[#A1A19B]">
-                    Toggle Light or Dark workspace
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={onToggleTheme}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium bg-[#F7F7F5] dark:bg-[#232320] text-[#141413] dark:text-[#F4F4F0] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg"
-                >
-                  {prefs.theme === 'dark' ? (
-                    <>
-                      <Sun className="w-3.5 h-3.5 text-[#D94E28]" />
-                      <span>Dark Active</span>
-                    </>
-                  ) : (
-                    <>
-                      <Moon className="w-3.5 h-3.5" />
-                      <span>Light Active</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-xs font-semibold text-[#141413] dark:text-[#F4F4F0]">
-                    Feed Card Density
-                  </p>
-                  <p className="text-xs text-[#686763] dark:text-[#A1A19B]">
-                    Adjust spacing on hardware feed cards
-                  </p>
-                </div>
-                <div className="flex items-center gap-1 p-1 bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg">
-                  <button
-                    type="button"
-                    onClick={() => onUpdatePref('density', 'comfortable')}
-                    className={`px-2.5 py-1 text-xs font-medium rounded-md ${
-                      prefs.density === 'comfortable'
-                        ? 'bg-white dark:bg-[#191918] text-[#141413] dark:text-[#F4F4F0] shadow-xs'
-                        : 'text-[#686763] dark:text-[#A1A19B]'
-                    }`}
-                  >
-                    Comfortable
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onUpdatePref('density', 'compact')}
-                    className={`px-2.5 py-1 text-xs font-medium rounded-md ${
-                      prefs.density === 'compact'
-                        ? 'bg-white dark:bg-[#191918] text-[#141413] dark:text-[#F4F4F0] shadow-xs'
-                        : 'text-[#686763] dark:text-[#A1A19B]'
-                    }`}
-                  >
-                    Compact
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Notification Preferences */}
-            <div className="pt-4 border-t border-[#F0F0EC] dark:border-[#262623] space-y-3">
-              <p className="text-xs font-semibold text-[#141413] dark:text-[#F4F4F0] flex items-center gap-1.5">
-                <Bell className="w-3.5 h-3.5 text-[#D94E28]" />
-                <span>Notification Preferences</span>
-              </p>
-
-              <label className="flex items-center justify-between text-xs text-[#686763] dark:text-[#A1A19B] cursor-pointer">
-                <span>Order &amp; reservation updates</span>
-                <input
-                  type="checkbox"
-                  checked={prefs.notifyOrders}
-                  onChange={(e) => onUpdatePref('notifyOrders', e.target.checked)}
-                  className="accent-[#D94E28] w-4 h-4"
-                />
-              </label>
-
-              <label className="flex items-center justify-between text-xs text-[#686763] dark:text-[#A1A19B] cursor-pointer">
-                <span>Shapes Devices offers &amp; trade-in messages</span>
-                <input
-                  type="checkbox"
-                  checked={prefs.notifyMerchantOffers}
-                  onChange={(e) => onUpdatePref('notifyMerchantOffers', e.target.checked)}
-                  className="accent-[#D94E28] w-4 h-4"
-                />
-              </label>
-
-              <label className="flex items-center justify-between text-xs text-[#686763] dark:text-[#A1A19B] cursor-pointer">
-                <span>New Shapes drops &amp; hardware reels</span>
-                <input
-                  type="checkbox"
-                  checked={prefs.notifyNewDrops}
-                  onChange={(e) => onUpdatePref('notifyNewDrops', e.target.checked)}
-                  className="accent-[#D94E28] w-4 h-4"
-                />
-              </label>
-            </div>
-          </form>
-        </div>
-
-        {/* Right: Orders & Recent Sell Inquiries */}
-        <div className="lg:col-span-7 space-y-6">
-          <div className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl divide-y divide-[#F0F0EC] dark:divide-[#262623]">
-            <div className="px-5 py-4 flex items-center justify-between">
-              <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F4F4F0]">
-                Your Reservations &amp; Orders
-              </h2>
-              <span className="font-mono text-xs text-[#686763] dark:text-[#A1A19B] tabular-nums">
-                {customerOrders.length}
-              </span>
-            </div>
-
-            {customerOrders.length === 0 ? (
-              <div className="p-6 text-sm text-[#686763] dark:text-[#A1A19B]">
-                No orders placed yet. Browse the Feed to reserve verified hardware.
-              </div>
-            ) : (
-              customerOrders.map((ord) => (
-                <div
-                  key={ord.id}
-                  className="p-4 flex flex-wrap items-center justify-between gap-4"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-12 h-12 rounded-lg overflow-hidden bg-[#EBEBE6] dark:bg-[#232320] shrink-0">
-                      <SafeImage
-                        src={ord.itemImageUrl}
-                        alt={ord.itemTitle}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[#141413] dark:text-[#F4F4F0] truncate">
-                        {ord.itemTitle}
-                      </p>
-                      <p className="text-xs text-[#686763] dark:text-[#A1A19B]">
-                        {ord.merchantName} · {ord.shippingCity} ·{' '}
-                        <span className="font-mono text-[#141413] dark:text-[#F4F4F0] tabular-nums">
-                          ${ord.price.toLocaleString()}
-                        </span>
-                      </p>
-                    </div>
+          {accountsMenuOpen && (
+            <div className="absolute left-0 mt-2 w-72 rounded-2xl bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] shadow-xl py-2 z-40">
+              {userProfile ? (
+                <>
+                  <div className="px-4 py-2.5 border-b border-[#F0F0EC] dark:border-[#262623]">
+                    <p className="text-sm font-semibold truncate">{userProfile.displayName}</p>
+                    <p className="text-xs text-[#686763] dark:text-[#A1A19B] truncate">
+                      {userProfile.email}
+                    </p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-xs font-medium text-[#D94E28]">{ord.status}</span>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('delivery')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg text-[#141413] dark:text-[#F4F4F0] hover:bg-[#F7F7F5] dark:hover:bg-[#232320]"
-                    >
-                      <MapPin className="w-3 h-3 text-[#D94E28]" />
-                      <span>Track</span>
-                    </button>
-                    {ord.status === 'reserved' && (
+
+                  {isNativeAdminOrMerchant && (
+                    <div className="py-1 border-b border-[#F0F0EC] dark:border-[#262623]">
                       <button
                         type="button"
-                        onClick={() => void onUpdateOrderStatus(ord.id, 'cancelled')}
-                        className="px-2.5 py-1 text-xs border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg text-[#686763] dark:text-[#A1A19B] hover:text-[#141413] dark:hover:text-[#F4F4F0]"
+                        onClick={() => {
+                          setViewAsCustomer(true);
+                          setAccountsMenuOpen(false);
+                          onNotify('Viewing as Customer.');
+                        }}
+                        className="w-full px-4 py-2.5 text-left text-sm flex items-center justify-between hover:bg-[#F7F7F5] dark:hover:bg-[#232320]"
                       >
-                        Cancel
+                        <span>Customer account</span>
+                        {viewAsCustomer && <Check className="w-4 h-4 text-[#D94E28]" />}
                       </button>
-                    )}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setViewAsCustomer(false);
+                          setAccountsMenuOpen(false);
+                          onNotify('Merchant mode active.');
+                        }}
+                        className="w-full px-4 py-2.5 text-left text-sm flex items-center justify-between hover:bg-[#F7F7F5] dark:hover:bg-[#232320]"
+                      >
+                        <span>Merchant studio</span>
+                        {!viewAsCustomer && <Check className="w-4 h-4 text-[#D94E28]" />}
+                      </button>
+                    </div>
+                  )}
 
-          <div className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl divide-y divide-[#F0F0EC] dark:divide-[#262623]">
-            <div className="px-5 py-4 flex items-center justify-between">
-              <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F4F4F0]">
-                Your Sell-to-Shapes Inquiries
-              </h2>
-              <button
-                type="button"
-                onClick={() => onNavigate('sell')}
-                className="text-xs font-medium text-[#D94E28] hover:underline"
-              >
-                Open Inquiries
-              </button>
+                  {ownedMerchants.length > 0 && (
+                    <div className="py-1 border-b border-[#F0F0EC] dark:border-[#262623]">
+                      {ownedMerchants.map((store) => (
+                        <button
+                          key={store.id}
+                          type="button"
+                          onClick={() => {
+                            setAccountsMenuOpen(false);
+                            onOpenMerchantStore(store.id, 'channel');
+                          }}
+                          className="w-full px-4 py-2.5 text-left text-sm flex items-center gap-2.5 hover:bg-[#F7F7F5] dark:hover:bg-[#232320]"
+                        >
+                          <Store className="w-4 h-4 text-[#D94E28] shrink-0" />
+                          <span className="truncate flex-1">{store.storeName}</span>
+                          <BadgeCheck className="w-3.5 h-3.5 text-[#D94E28] shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountsMenuOpen(false);
+                      onOpenSettings('accounts');
+                    }}
+                    className="w-full px-4 py-2.5 text-left text-sm hover:bg-[#F7F7F5] dark:hover:bg-[#232320]"
+                  >
+                    Manage account
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountsMenuOpen(false);
+                      void onSignOut();
+                    }}
+                    className="w-full px-4 py-2.5 text-left text-sm text-[#D94E28] flex items-center gap-2 hover:bg-[#F7F7F5] dark:hover:bg-[#232320]"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>Sign out</span>
+                  </button>
+                </>
+              ) : (
+                <div className="p-4 space-y-3">
+                  <p className="text-xs text-[#686763] dark:text-[#A1A19B]">
+                    Sign in to save orders, likes, enquiries, and merchant tools.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountsMenuOpen(false);
+                      onSignIn();
+                    }}
+                    className="w-full py-2.5 rounded-full bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] text-xs font-semibold"
+                  >
+                    Sign in with Google
+                  </button>
+                </div>
+              )}
             </div>
-            {customerRequests.length === 0 ? (
-              <div className="p-6 text-sm text-[#686763] dark:text-[#A1A19B]">
-                You haven&apos;t submitted a gadget to Shapes Devices yet.
-              </div>
-            ) : (
-              customerRequests.map((req) => (
-                <button
-                  key={req.id}
-                  type="button"
-                  onClick={() => onNavigate('sell')}
-                  className="w-full p-4 text-left flex items-center justify-between gap-4 hover:bg-[#FAF9F6] dark:hover:bg-[#232320] transition-colors"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[#141413] dark:text-[#F4F4F0] truncate">
-                      {req.gadgetTitle}
-                    </p>
-                    <p className="text-xs text-[#686763] dark:text-[#A1A19B]">
-                      To {req.merchantName} · {req.status}
-                    </p>
-                  </div>
-                  <span className="font-mono text-xs text-[#141413] dark:text-[#F4F4F0] tabular-nums shrink-0">
-                    ${req.askingPrice.toLocaleString()}
-                  </span>
-                </button>
-              ))
+          )}
+        </div>
+
+        <div className="flex items-center gap-0.5 sm:gap-1">
+          <button
+            type="button"
+            onClick={() => setActiveDrawer('notifications')}
+            aria-label="Notifications"
+            title="Notifications"
+            className="relative w-11 h-11 rounded-full inline-flex items-center justify-center text-[#141413] dark:text-[#F4F4F0] hover:bg-[#EBEBE6] dark:hover:bg-[#232320] transition-colors"
+          >
+            <Bell className="w-[22px] h-[22px] stroke-[1.8]" />
+            {badgeCount > 0 && (
+              <span className="absolute top-1.5 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D94E28] text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-[#F7F7F5] dark:ring-[#111110] tabular-nums">
+                {badgeCount > 9 ? '9+' : badgeCount}
+              </span>
             )}
-          </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            aria-label="Search marketplace"
+            title="Search"
+            className="w-11 h-11 rounded-full inline-flex items-center justify-center text-[#141413] dark:text-[#F4F4F0] hover:bg-[#EBEBE6] dark:hover:bg-[#232320] transition-colors"
+          >
+            <Search className="w-[22px] h-[22px] stroke-[1.8]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenSettings('root')}
+            aria-label="Settings"
+            title="Settings"
+            className="w-11 h-11 rounded-full inline-flex items-center justify-center text-[#141413] dark:text-[#F4F4F0] hover:bg-[#EBEBE6] dark:hover:bg-[#232320] transition-colors"
+          >
+            <Settings className="w-[22px] h-[22px] stroke-[1.8]" />
+          </button>
         </div>
       </div>
+
+      {/* Identity Header matching reference: Avatar + Bold Name + @handle */}
+      <section className="flex items-center gap-4 sm:gap-5 pt-1">
+        {userProfile?.photoURL && !showMerchantIdentity ? (
+          <SafeImage
+            src={userProfile.photoURL}
+            alt={userProfile.displayName}
+            className="w-[68px] h-[68px] sm:w-20 sm:h-20 rounded-full object-cover border border-[#E4E4E0] dark:border-[#2A2A27] shrink-0"
+          />
+        ) : showMerchantIdentity && primaryStore ? (
+          <div
+            className="w-[68px] h-[68px] sm:w-20 sm:h-20 rounded-full text-white font-display text-xl sm:text-2xl font-bold flex items-center justify-center shrink-0 border border-[#E4E4E0]/40 dark:border-[#2A2A27]"
+            style={{ backgroundColor: primaryStore.accentColor || '#141413' }}
+          >
+            {primaryStore.logoText || primaryStore.storeName.slice(0, 2).toUpperCase()}
+          </div>
+        ) : userProfile ? (
+          <div className="w-[68px] h-[68px] sm:w-20 sm:h-20 rounded-full bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] font-display text-xl sm:text-2xl font-bold flex items-center justify-center shrink-0">
+            {userProfile.displayName.slice(0, 2).toUpperCase()}
+          </div>
+        ) : (
+          <div className="w-[68px] h-[68px] sm:w-20 sm:h-20 rounded-full bg-[#EBEBE6] dark:bg-[#232320] text-[#141413] dark:text-[#F4F4F0] flex items-center justify-center shrink-0 border border-[#E4E4E0] dark:border-[#2A2A27]">
+            <UserIcon className="w-8 h-8" />
+          </div>
+        )}
+
+        <div className="min-w-0 space-y-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight truncate">
+              {showMerchantIdentity && primaryStore
+                ? primaryStore.storeName
+                : userProfile
+                ? userProfile.displayName
+                : 'Guest Account'}
+            </h1>
+            {showMerchantIdentity && (
+              <BadgeCheck
+                className="w-5 h-5 text-[#D94E28] shrink-0"
+                aria-label="Verified Merchant"
+              />
+            )}
+          </div>
+          <p className="text-sm text-[#686763] dark:text-[#A1A19B] truncate">
+            <span>{handleText}</span>
+            {userProfile && (
+              <>
+                <span> · </span>
+                <span className={showMerchantIdentity ? 'text-[#D94E28] font-medium' : ''}>
+                  {showMerchantIdentity
+                    ? 'Verified Merchant'
+                    : userProfile.role === 'admin'
+                    ? 'Admin'
+                    : 'Customer'}
+                </span>
+              </>
+            )}
+            {!userProfile && <span> · Not signed in</span>}
+          </p>
+        </div>
+      </section>
+
+      {/* Two Primary Side-by-Side Pill Action Buttons */}
+      <section className="grid grid-cols-2 gap-3 max-w-xl">
+        {!userProfile ? (
+          <>
+            <button
+              type="button"
+              onClick={onSignIn}
+              className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] text-sm font-semibold hover:opacity-90 transition-opacity truncate"
+            >
+              Sign in
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('stores')}
+              className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#EBEBE6] dark:bg-[#232320] text-[#141413] dark:text-[#F4F4F0] text-sm font-semibold hover:bg-[#E0E0DA] dark:hover:bg-[#2C2C28] transition-colors truncate"
+            >
+              Browse stores
+            </button>
+          </>
+        ) : showMerchantIdentity && primaryStore ? (
+          <>
+            <button
+              type="button"
+              onClick={() => onOpenMerchantStore(primaryStore.id, 'channel')}
+              className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] text-sm font-semibold hover:opacity-90 transition-opacity truncate"
+            >
+              View storefront
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('studio')}
+              className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#EBEBE6] dark:bg-[#232320] text-[#141413] dark:text-[#F4F4F0] text-sm font-semibold hover:bg-[#E0E0DA] dark:hover:bg-[#2C2C28] transition-colors truncate"
+            >
+              Merchant Studio
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => setActiveDrawer('orders')}
+              className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] text-sm font-semibold hover:opacity-90 transition-opacity truncate"
+            >
+              View orders
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveDrawer('referrals')}
+              className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#EBEBE6] dark:bg-[#232320] text-[#141413] dark:text-[#F4F4F0] text-sm font-semibold hover:bg-[#E0E0DA] dark:hover:bg-[#2C2C28] transition-colors truncate"
+            >
+              Become a merchant
+            </button>
+          </>
+        )}
+      </section>
+
+      {/* Dismissible Feature Highlight Card */}
+      {!prefs.dismissedBanner && (
+        <section className="rounded-2xl bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] p-3.5 sm:p-4 flex items-center gap-3.5">
+          <button
+            type="button"
+            onClick={() => onNavigate(showMerchantIdentity ? 'studio' : 'request_gadget')}
+            className="flex items-center gap-3.5 flex-1 min-w-0 text-left"
+          >
+            <div className="w-12 h-12 rounded-xl bg-[#D94E28]/12 text-[#D94E28] flex items-center justify-center shrink-0">
+              {showMerchantIdentity ? (
+                <Inbox className="w-6 h-6" />
+              ) : (
+                <Sparkles className="w-6 h-6" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold text-[#141413] dark:text-[#F4F4F0] truncate">
+                {showMerchantIdentity
+                  ? `${openLeadsCount} active buyer leads waiting`
+                  : 'Request a Gadget'}
+              </p>
+              <p className="text-xs text-[#686763] dark:text-[#A1A19B] line-clamp-2 mt-0.5">
+                {showMerchantIdentity
+                  ? 'Quote open requests and reply to customer enquiries from Studio.'
+                  : 'Post your budget and specs to receive competing dealer offers.'}
+              </p>
+            </div>
+          </button>
+          <button
+            type="button"
+            aria-label="Dismiss banner"
+            onClick={() => onUpdatePref('dismissedBanner', true)}
+            className="w-9 h-9 rounded-full inline-flex items-center justify-center text-[#686763] dark:text-[#A1A19B] hover:bg-[#EBEBE6] dark:hover:bg-[#232320] shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </section>
+      )}
+
+      {/* Divider */}
+      <div className="border-t border-[#E4E4E0] dark:border-[#2A2A27]" />
+
+      {/* History > Horizontal Carousel */}
+      <section className="space-y-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => onOpenSettings('history')}
+            className="inline-flex items-center gap-1 group"
+          >
+            <h2 className="font-display text-xl font-bold tracking-tight">History</h2>
+            <ChevronRight className="w-5 h-5 text-[#686763] dark:text-[#A1A19B] group-hover:translate-x-0.5 transition-transform" />
+          </button>
+          {!hasTrueHistory && (
+            <span className="text-xs text-[#686763] dark:text-[#A1A19B]">Recently featured</span>
+          )}
+        </div>
+
+        <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x">
+          {/* Reels Collage Card (mirrors Shorts 3-slice card in reference) */}
+          {reelThumbs.length > 0 && (
+            <div className="w-48 sm:w-52 shrink-0 snap-start space-y-2">
+              <button
+                type="button"
+                onClick={() => onGoToReels(0)}
+                className="relative w-full aspect-[16/10] rounded-xl overflow-hidden grid grid-cols-3 gap-0.5 bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27]"
+              >
+                {reelThumbs.map((reel) => (
+                  <div key={reel.id} className="w-full h-full overflow-hidden">
+                    <SafeImage
+                      src={reel.posterUrl}
+                      alt={reel.title}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ))}
+                <span className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center backdrop-blur-xs">
+                  <Film className="w-3.5 h-3.5" />
+                </span>
+              </button>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold truncate">Reels</p>
+                  <p className="text-xs text-[#686763] dark:text-[#A1A19B] tabular-nums">
+                    {reels.length} available
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onGoToReels(0)}
+                  aria-label="Open reels"
+                  className="p-1 text-[#686763] dark:text-[#A1A19B] hover:text-[#141413] dark:hover:text-[#F4F4F0]"
+                >
+                  <MoreVertical className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {historyPosts.map((post) => (
+            <div key={post.id} className="w-48 sm:w-52 shrink-0 snap-start space-y-2">
+              <button
+                type="button"
+                onClick={() => onOpenProductViewer(post.id)}
+                className="relative w-full aspect-[16/10] rounded-xl overflow-hidden bg-[#EBEBE6] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] block"
+              >
+                <SafeImage
+                  src={post.imageUrl}
+                  alt={post.title}
+                  className="w-full h-full object-cover hover:scale-[1.03] transition-transform"
+                />
+              </button>
+              <div className="flex items-start justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenProductViewer(post.id)}
+                  className="min-w-0 text-left flex-1"
+                >
+                  <p className="text-sm font-semibold truncate">{post.title}</p>
+                  <p className="text-xs text-[#686763] dark:text-[#A1A19B] truncate tabular-nums">
+                    {post.merchantName} · ${post.price.toLocaleString()}
+                  </p>
+                </button>
+                {hasTrueHistory ? (
+                  <button
+                    type="button"
+                    onClick={() => onRemoveRecentPost(post.id)}
+                    aria-label="Remove from history"
+                    title="Remove from history"
+                    className="p-1 text-[#686763] dark:text-[#A1A19B] hover:text-[#D94E28]"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onOpenProductViewer(post.id)}
+                    aria-label="Open listing"
+                    className="p-1 text-[#686763] dark:text-[#A1A19B]"
+                  >
+                    <MoreVertical className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Library Section matching reference */}
+      <section className="space-y-4">
+        <h2 className="font-display text-xl font-bold tracking-tight">Library</h2>
+
+        {/* Filter Chips */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {filterChips.map((chip) => {
+            const active = libraryFilter === chip.id;
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setLibraryFilter(chip.id)}
+                className={`min-h-[38px] px-4 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  active
+                    ? 'bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413]'
+                    : 'bg-[#EBEBE6] dark:bg-[#232320] text-[#141413] dark:text-[#F4F4F0] hover:bg-[#E0E0DA] dark:hover:bg-[#2C2C28]'
+                }`}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Stacked Thumbnail Rows (2 cols on desktop, 1 col stack on mobile like reference) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {libraryRows.map((row) => {
+            const Icon = row.icon;
+            return (
+              <button
+                key={row.id}
+                type="button"
+                onClick={row.onClick}
+                className="w-full p-2.5 rounded-2xl hover:bg-white dark:hover:bg-[#191918] border border-transparent hover:border-[#E4E4E0] dark:hover:border-[#2A2A27] flex items-center gap-4 text-left transition-colors group"
+              >
+                {/* Stacked playlist-style thumbnail */}
+                <div className="relative w-32 sm:w-36 shrink-0 pt-1.5">
+                  <div className="absolute top-0 left-3 right-3 h-2 rounded-t-md bg-[#D6D6D0] dark:bg-[#2E2E2B]" />
+                  <div className="relative aspect-[16/10] rounded-xl overflow-hidden bg-[#EBEBE6] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] flex items-center justify-center">
+                    {row.thumbUrl ? (
+                      <>
+                        <SafeImage
+                          src={row.thumbUrl}
+                          alt={row.title}
+                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform"
+                        />
+                        <div className="absolute inset-0 bg-black/25" />
+                      </>
+                    ) : null}
+                    <span
+                      className={`absolute bottom-1.5 right-1.5 w-7 h-7 rounded-full flex items-center justify-center ${
+                        row.thumbUrl
+                          ? 'bg-black/70 text-white'
+                          : 'bg-white dark:bg-[#191918] text-[#141413] dark:text-[#F4F4F0] shadow-xs'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                </div>
+
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="text-[15px] font-semibold text-[#141413] dark:text-[#F4F4F0] truncate">
+                    {row.title}
+                  </p>
+                  <p className="text-xs text-[#686763] dark:text-[#A1A19B] truncate tabular-nums">
+                    {row.subtitle}
+                  </p>
+                </div>
+
+                <MoreVertical className="w-4 h-4 text-[#686763] dark:text-[#A1A19B] shrink-0" />
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Slide-in / Modal Drawer for Interactive Library & Bell Collections */}
+      {activeDrawer !== 'none' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setActiveDrawer('none')}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-2xl max-h-[85vh] flex flex-col bg-[#F7F7F5] dark:bg-[#111110] rounded-t-3xl sm:rounded-2xl border border-[#E4E4E0] dark:border-[#2A2A27] shadow-2xl overflow-hidden"
+          >
+            <div className="px-5 py-4 flex items-center justify-between border-b border-[#E4E4E0] dark:border-[#2A2A27] shrink-0">
+              <h3 className="font-display text-lg font-bold">
+                {activeDrawer === 'notifications' && 'Notifications'}
+                {activeDrawer === 'liked' && 'Liked items'}
+                {activeDrawer === 'orders' && 'Purchases & orders'}
+                {activeDrawer === 'enquiries' && 'Direct enquiries'}
+                {activeDrawer === 'referrals' &&
+                  (showMerchantIdentity ? 'Referral codes & lineage' : 'Become a verified merchant')}
+                {activeDrawer === 'listings' && 'Your store listings'}
+              </h3>
+              <button
+                type="button"
+                aria-label="Close panel"
+                onClick={() => setActiveDrawer('none')}
+                className="w-9 h-9 rounded-full inline-flex items-center justify-center hover:bg-[#EBEBE6] dark:hover:bg-[#232320]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+              {activeDrawer === 'notifications' && (
+                notificationItems.length === 0 ? (
+                  <p className="text-sm text-[#686763] dark:text-[#A1A19B] py-8 text-center">
+                    No new notifications.
+                  </p>
+                ) : (
+                  notificationItems.map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveDrawer('none');
+                        n.onClick();
+                      }}
+                      className="w-full p-4 rounded-xl bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] flex items-center justify-between gap-3 text-left hover:border-[#141413] dark:hover:border-[#F4F4F0]"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold truncate">{n.title}</p>
+                        <p className="text-xs text-[#686763] dark:text-[#A1A19B] truncate">{n.subtitle}</p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[#686763] shrink-0" />
+                    </button>
+                  ))
+                )
+              )}
+
+              {activeDrawer === 'liked' && (
+                likedPosts.length === 0 && likedReels.length === 0 ? (
+                  <p className="text-sm text-[#686763] dark:text-[#A1A19B] py-8 text-center">
+                    No liked items yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {likedPosts.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveDrawer('none');
+                          onOpenProductViewer(p.id);
+                        }}
+                        className="w-full p-3 rounded-xl bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] flex items-center gap-3 text-left"
+                      >
+                        <SafeImage
+                          src={p.imageUrl}
+                          alt={p.title}
+                          className="w-16 h-12 rounded-lg object-cover shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold truncate">{p.title}</p>
+                          <p className="text-xs text-[#686763] dark:text-[#A1A19B] tabular-nums">
+                            {p.merchantName} · ${p.price.toLocaleString()}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                    {likedReels.map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveDrawer('none');
+                          onGoToReels(0);
+                        }}
+                        className="w-full p-3 rounded-xl bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] flex items-center gap-3 text-left"
+                      >
+                        <SafeImage
+                          src={r.posterUrl}
+                          alt={r.title}
+                          className="w-16 h-12 rounded-lg object-cover shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold truncate">{r.title}</p>
+                          <p className="text-xs text-[#686763] dark:text-[#A1A19B]">
+                            Reel · {r.merchantName}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )
+              )}
+
+              {activeDrawer === 'orders' && (
+                customerOrders.length === 0 ? (
+                  <p className="text-sm text-[#686763] dark:text-[#A1A19B] py-8 text-center">
+                    No orders yet.
+                  </p>
+                ) : (
+                  customerOrders.map((ord) => (
+                    <div
+                      key={ord.id}
+                      className="p-4 rounded-xl bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <SafeImage
+                          src={ord.itemImageUrl}
+                          alt={ord.itemTitle}
+                          className="w-12 h-12 rounded-lg object-cover shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold truncate">{ord.itemTitle}</p>
+                          <p className="text-xs text-[#686763] dark:text-[#A1A19B] tabular-nums">
+                            {ord.merchantName} · ${ord.price.toLocaleString()} · {ord.status}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveDrawer('none');
+                            onNavigate('delivery');
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-full border border-[#E4E4E0] dark:border-[#2A2A27]"
+                        >
+                          <MapPin className="w-3 h-3 text-[#D94E28]" />
+                          <span>Track</span>
+                        </button>
+                        {ord.status === 'reserved' && (
+                          <button
+                            type="button"
+                            onClick={() => void onUpdateOrderStatus(ord.id, 'cancelled')}
+                            className="px-3 py-1.5 text-xs font-medium rounded-full border border-[#E4E4E0] dark:border-[#2A2A27] text-[#686763]"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )
+              )}
+
+              {activeDrawer === 'enquiries' && (
+                (showMerchantIdentity ? merchantEnquiries : customerEnquiries).length === 0 ? (
+                  <p className="text-sm text-[#686763] dark:text-[#A1A19B] py-8 text-center">
+                    No enquiries yet.
+                  </p>
+                ) : (
+                  (showMerchantIdentity ? merchantEnquiries : customerEnquiries).map((enq) => (
+                    <div
+                      key={enq.id}
+                      className="p-4 rounded-xl bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-semibold truncate">{enq.itemModel}</p>
+                        <span className="text-xs font-medium text-[#D94E28] capitalize shrink-0">
+                          {enq.status}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#686763] dark:text-[#A1A19B]">
+                        {enq.merchantName} · {enq.message}
+                      </p>
+                    </div>
+                  ))
+                )
+              )}
+
+              {activeDrawer === 'listings' && (
+                myListings.length === 0 ? (
+                  <p className="text-sm text-[#686763] dark:text-[#A1A19B] py-8 text-center">
+                    No active listings yet.
+                  </p>
+                ) : (
+                  myListings.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveDrawer('none');
+                        onOpenProductViewer(p.id);
+                      }}
+                      className="w-full p-3 rounded-xl bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] flex items-center gap-3 text-left"
+                    >
+                      <SafeImage
+                        src={p.imageUrl}
+                        alt={p.title}
+                        className="w-16 h-12 rounded-lg object-cover shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold truncate">{p.title}</p>
+                        <p className="text-xs text-[#686763] dark:text-[#A1A19B] tabular-nums">
+                          ${p.price.toLocaleString()} · {p.condition}
+                        </p>
+                      </div>
+                    </button>
+                  ))
+                )
+              )}
+
+              {activeDrawer === 'referrals' && (
+                userProfile ? (
+                  <ReferralNetworkPanel
+                    userProfile={userProfile}
+                    merchants={merchants}
+                    ownedMerchants={ownedMerchants}
+                    referralCodes={referralCodes}
+                    busyAction={busyAction}
+                    onGenerateCode={onGenerateReferralCode}
+                    onRevokeCode={onRevokeReferralCode}
+                    onRedeemAndUpgrade={onRedeemReferralCode}
+                    onOpenMerchantStudio={() => {
+                      setActiveDrawer('none');
+                      onNavigate('studio');
+                    }}
+                    onOpenMerchantStore={(id) => {
+                      setActiveDrawer('none');
+                      onOpenMerchantStore(id, 'channel');
+                    }}
+                    onNotify={onNotify}
+                  />
+                ) : (
+                  <div className="p-6 text-center space-y-4">
+                    <p className="text-sm text-[#686763] dark:text-[#A1A19B]">
+                      Sign in first to redeem a merchant referral code.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDrawer('none');
+                        onSignIn();
+                      }}
+                      className="px-6 py-2.5 rounded-full bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] text-sm font-semibold"
+                    >
+                      Sign in with Google
+                    </button>
+                  </div>
+                )
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

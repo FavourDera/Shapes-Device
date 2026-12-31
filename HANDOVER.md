@@ -81,7 +81,8 @@ Core pillars:
         ├── SellViaStoreView.tsx     # Store-mediated consignment / trade-in intake & chat
         ├── MerchantStudioView.tsx   # Dealer workspace: Dashboard, Leads, Consign Inbox, Publish, Orders, Referrals
         ├── ReferralNetworkPanel.tsx # Traceable referral code generator & redemption/upgrade flow
-        ├── ProfileView.tsx          # Account identity, theme/city prefs, orders, privileges, referrals
+        ├── ProfileView.tsx          # Mobile-style You hub: Accounts switcher, History carousel, Library stacks
+        ├── SettingsView.tsx         # Full-screen grouped Settings modal with working sub-panels & feedback form
         ├── BagDrawer.tsx            # Shopping bag & checkout drawer
         ├── SignInModal.tsx          # Auth-gate prompt modal for likes, comments, shares, requests, reviews
         ├── ShareSheetModal.tsx      # Cross-platform share sheet
@@ -141,6 +142,19 @@ Core pillars:
   - Added **`Leads`** tab: Direct Price-List Enquiries with status workflow (`new` → `contacted` → `offer_sent` → `won` → `closed`) and inline replies, plus Open Gadget Requests with inline **Send Offer** form.
 - **Explainer-Text Cleanup Pass**:
   - Removed verbose helper/explainer paragraphs across `FeedView`, `DeliveryView`, `CalculatorView`, `TrackingView`, `ProfileView`, `SellViaStoreView`, `StoresView`, `MerchantStudioView`, `PriceTrackerView`, and `RequestGadgetView`.
+
+### Phase 5 — Profile, Merchant User Page & Full-Screen Settings Redesign (Latest)
+- **Extended Preferences (`src/hooks/useUserPreferences.ts`)**:
+  - Added persisted `currency` (`NGN`/`USD`), `autoplayReels`, `privacyPublicActivity`, `notifyAiReplies`, `dismissedBanner`, and `recentPostIds` history tracking (`addRecentPost`, `removeRecentPost`, `clearRecentHistory`, `resetLocalCache`).
+- **Redesigned Profile Hub (`src/components/ProfileView.tsx`)**:
+  - Built cohesive layout for **Normal User**, **Verified Merchant**, and **Signed-out** states: top `Accounts ⌄` role/store switcher + Notifications Bell (with live unread badge & drawer), Search trigger, and Settings gear icon.
+  - Circular avatar + display name + `@handle` + verified `BadgeCheck`, two rounded-full primary action buttons (`View orders`/`Become a merchant` or `View storefront`/`Merchant Studio`), dismissible highlight banner, horizontal `History >` carousel (3-slice Reels collage + recently viewed items), and `Library` filter tabs with stacked thumbnail rows and working drawers.
+- **Redesigned Merchant Studio Header (`src/components/MerchantStudioView.tsx`)**:
+  - Updated top card to match the same avatar + `@handle` + `BadgeCheck` + `View storefront`/`Publish listing` pill buttons + `Account view` switcher + Settings gear icon above all existing Studio tabs.
+- **Full-Screen Grouped Settings (`src/components/SettingsView.tsx`)**:
+  - Added full-screen `× Settings` overlay grouped into **Account**, **Display & preferences**, and **Help and policies** with live sub-panels for every row (General, Switch/manage account, Referral & merchant access, Currency, Notifications, Orders, History clearing, JSON Data export, Privacy, Connected apps, Playback, Offline cache reset, Help/Live Chat, Terms, About, and live **Send feedback**).
+- **Backend Feedback Support (`server.ts`, `src/types/marketplace.ts`)**:
+  - Extended `/api/public/submissions` and `CmsCustomerSubmission` to accept `type: 'feedback'` cleanly without requiring a positive price.
 
 ---
 
@@ -209,3 +223,7 @@ Core pillars:
 | --- | --- |
 | 2026-12-31 | Completed Phase 4: schemas/rules deployed, `RequestGadgetView`, upgraded `PriceTrackerView`, categorized clickable `Price Lists` & `Reviews` in `StoresView`, `Dashboard` & `Leads` in `MerchantStudioView`, Shapes AI Request a Gadget card, Header/App wiring, explainer-text cleanup pass, build/lint/smoke tests green. |
 | 2026-12-31 | Added `HANDOVER.md` in project root documenting architecture, completed milestones, data/API contracts, verification status, security notes, and next steps. |
+| 2026-12-31 | Completed Phase 5: redesigned `ProfileView` (normal user & merchant modes), `MerchantStudioView` identity header, and new full-screen grouped `SettingsView` matching reference layouts; added viewing history & feedback submission endpoint; build and `tsc --noEmit` passed. |
+| 2026-12-31 | Added left-edge swipe-back gesture + `popstate` view history stack with visual edge arrow cue (`App.tsx`), universal outside-click/tap closing across all pop-ups (`BagDrawer`, `StoresView`, `NewsView`, `ReelsView`, `ProfileView`, `SignInModal`, `ShareSheetModal`, search bar), and hidden-description slide-up bar triggered by clicking reel titles (`ReelsView`). |
+| 2026-12-31 | Completed Phase 6: added `/api/price-list/parse` engine (`mammoth` for Word `.docx` tables, `unpdf` for PDFs, CSV/TSV/pipe/smart pasted tables, optional Gemini fallback, `₦`/`$` normalization), reusable `PriceListImportModal` (in `StoresView` & `MerchantStudioView`), `storeLinks.ts` deep-link builders, `Share Profile` / `Share Price List` buttons (WhatsApp, Telegram, Copy Link), and `?store=<id>&tab=price_lists` routing in `App.tsx`. |
+| 2026-12-31 | Completed Phase 7: fixed `resolveDispatcher().useState` crash by adding `resolve.dedupe: ['react', 'react-dom']` and `optimizeDeps.include` in `vite.config.ts`, clearing stale `.vite` pre-bundle cache, and upgrading `ErrorBoundary` to offer a full `Reload Shapes` recovery on stale-module errors; redesigned `AiAssistantView` into a full-height keyboard-safe chat experience (`isAiMode` in `App.tsx`) with minimal top bar (`menu` / `Shapes AI` / `New chat` / `Close`), open calm empty canvas, bottom-anchored quick actions, rounded-full auto-expanding pill composer (`+` sheet, Web Speech mic dictation, accent send/voice button), and preserved `Broadcast Request to Merchants` cards. |

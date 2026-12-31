@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  BadgeCheck,
   BarChart3,
   CheckCircle2,
   CloudUpload,
@@ -11,7 +12,10 @@ import {
   PlusSquare,
   RefreshCw,
   Send,
+  Settings,
+  Share2,
   Star,
+  Upload,
   XCircle,
 } from 'lucide-react';
 import {
@@ -33,10 +37,17 @@ import {
   type ReferralCode,
   type SellMessage,
   type SellRequest,
+  type SharePayload,
   type UserProfile,
 } from '../types/marketplace';
 import { STUDIO_MEDIA_PRESETS } from '../data/catalogSeeds';
 import { ReferralNetworkPanel } from './ReferralNetworkPanel';
+import { PriceListImportModal } from './PriceListImportModal';
+import {
+  copyTextToClipboard,
+  getMerchantPriceListUrl,
+  getMerchantProfileUrl,
+} from '../utils/storeLinks';
 
 interface MerchantStudioViewProps {
   ownedMerchants: MerchantStore[];
@@ -117,6 +128,9 @@ interface MerchantStudioViewProps {
     bio: string;
   }) => Promise<{ ok: boolean; error?: string; merchantId?: string }>;
   onOpenMerchantStore: (merchantId: string) => void;
+  onOpenSettings?: () => void;
+  onOpenProfile?: () => void;
+  onShareItem?: (payload: SharePayload) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -151,10 +165,14 @@ export function MerchantStudioView({
   onRevokeReferralCode,
   onRedeemReferralCode,
   onOpenMerchantStore,
+  onOpenSettings,
+  onOpenProfile,
+  onShareItem,
   onNotify,
 }: MerchantStudioViewProps) {
   const activeStores = ownedMerchants.length > 0 ? ownedMerchants : allMerchants;
   const [tab, setTab] = useState<StudioTab>('dashboard');
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
   // Leads tab local state
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
@@ -320,32 +338,147 @@ export function MerchantStudioView({
     }
   };
 
-  return (
-    <div className="space-y-8">
-      <div className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="font-display text-2xl font-bold text-[#141413] dark:text-[#F4F4F0]">
-            Merchant Studio
-          </h1>
-          <p className="text-xs font-mono text-[#686763] dark:text-[#A1A19B]">
-            {activeStores.map((s) => s.storeName).join(' · ')}
-          </p>
-        </div>
+  const primaryStore = activeStores[0];
 
-        <div className="flex flex-wrap items-center gap-3">
-          {!cloudSeeded && (
+  return (
+    <div className="space-y-6">
+      {/* Merchant Identity Header matching the Profile ("You") layout */}
+      <div className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            {onOpenProfile && (
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                className="min-h-[38px] inline-flex items-center px-3.5 py-1.5 rounded-full bg-[#EBEBE6] dark:bg-[#232320] text-xs font-semibold text-[#141413] dark:text-[#F4F4F0] hover:bg-[#E0E0DA] dark:hover:bg-[#2C2C28] transition-colors"
+              >
+                Account view
+              </button>
+            )}
+            {!cloudSeeded && (
+              <button
+                type="button"
+                disabled={busyAction === 'seed'}
+                onClick={() => void onInitializeCatalog()}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#D94E28] text-white rounded-full hover:bg-[#BF411F] disabled:opacity-50 transition-colors"
+              >
+                <CloudUpload className="w-3.5 h-3.5" />
+                <span>{busyAction === 'seed' ? 'Syncing...' : 'Sync Catalog'}</span>
+              </button>
+            )}
+          </div>
+          {onOpenSettings && (
             <button
               type="button"
-              disabled={busyAction === 'seed'}
-              onClick={() => void onInitializeCatalog()}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium bg-[#D94E28] text-white rounded-lg hover:bg-[#BF411F] disabled:opacity-50 transition-colors"
+              onClick={onOpenSettings}
+              aria-label="Merchant settings"
+              title="Settings"
+              className="w-10 h-10 rounded-full inline-flex items-center justify-center text-[#141413] dark:text-[#F4F4F0] hover:bg-[#EBEBE6] dark:hover:bg-[#232320] transition-colors"
             >
-              <CloudUpload className="w-3.5 h-3.5" />
-              <span>
-                {busyAction === 'seed' ? 'Syncing...' : 'Sync Store Catalog to Cloud'}
-              </span>
+              <Settings className="w-5 h-5" />
             </button>
           )}
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <div
+              className="w-16 h-16 rounded-full text-white font-display text-xl font-bold flex items-center justify-center shrink-0"
+              style={{ backgroundColor: primaryStore?.accentColor || '#141413' }}
+            >
+              {primaryStore?.logoText || primaryStore?.storeName?.slice(0, 2).toUpperCase() || 'SH'}
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h1 className="font-display text-2xl font-bold text-[#141413] dark:text-[#F4F4F0] truncate">
+                  {primaryStore?.storeName || 'Merchant Studio'}
+                </h1>
+                <BadgeCheck className="w-5 h-5 text-[#D94E28] shrink-0" />
+              </div>
+              <p className="text-xs sm:text-sm text-[#686763] dark:text-[#A1A19B] truncate">
+                @{primaryStore?.handle || 'merchant'} · Verified Merchant · {activeStores.length}{' '}
+                {activeStores.length === 1 ? 'store' : 'stores'}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
+            {primaryStore && (
+              <button
+                type="button"
+                onClick={() => onOpenMerchantStore(primaryStore.id)}
+                className="min-h-[40px] px-4 py-2 rounded-full bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] text-xs sm:text-sm font-semibold hover:opacity-90 transition-opacity whitespace-nowrap"
+              >
+                View storefront
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#D94E28] text-white text-xs sm:text-sm font-semibold hover:bg-[#BF411F] transition-colors whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Import Price List</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('publish')}
+              className="min-h-[40px] px-4 py-2 rounded-full bg-[#EBEBE6] dark:bg-[#232320] text-[#141413] dark:text-[#F4F4F0] text-xs sm:text-sm font-semibold hover:bg-[#E0E0DA] dark:hover:bg-[#2C2C28] transition-colors whitespace-nowrap"
+            >
+              Publish listing
+            </button>
+            {primaryStore && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = getMerchantProfileUrl(primaryStore.id);
+                    if (onShareItem) {
+                      onShareItem({
+                        title: `${primaryStore.storeName} on Shapes`,
+                        text: `View verified gadgets & reviews from ${primaryStore.storeName}.`,
+                        url,
+                        merchantName: primaryStore.storeName,
+                      });
+                    } else {
+                      void copyTextToClipboard(url).then((ok) =>
+                        onNotify(ok ? 'Profile link copied.' : url),
+                      );
+                    }
+                  }}
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-full border border-[#E4E4E0] dark:border-[#2A2A27] text-xs font-semibold hover:border-[#D94E28] transition-colors whitespace-nowrap"
+                >
+                  <Share2 className="w-3.5 h-3.5 text-[#D94E28]" />
+                  <span>Share Profile</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = getMerchantPriceListUrl(primaryStore.id);
+                    if (onShareItem) {
+                      onShareItem({
+                        title: `${primaryStore.storeName} Price List`,
+                        text: `Browse live prices from ${primaryStore.storeName} and pick any device to request.`,
+                        url,
+                        merchantName: primaryStore.storeName,
+                      });
+                    } else {
+                      void copyTextToClipboard(url).then((ok) =>
+                        onNotify(ok ? 'Price list link copied.' : url),
+                      );
+                    }
+                  }}
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-full border border-[#E4E4E0] dark:border-[#2A2A27] text-xs font-semibold hover:border-[#D94E28] transition-colors whitespace-nowrap"
+                >
+                  <Share2 className="w-3.5 h-3.5 text-[#D94E28]" />
+                  <span>Share Price List</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 pt-1">
 
           <div className="flex items-center gap-1 p-1 bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg overflow-x-auto max-w-full">
             <button
@@ -1304,6 +1437,16 @@ export function MerchantStudioView({
           onNotify={onNotify}
         />
       )}
+
+      <PriceListImportModal
+        open={importModalOpen}
+        merchant={primaryStore || null}
+        onClose={() => setImportModalOpen(false)}
+        onPublished={(count) => {
+          onNotify(`Updated ${primaryStore?.storeName || 'store'} price list with ${count} devices.`);
+        }}
+        onNotify={onNotify}
+      />
     </div>
   );
 }

@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   Film,
   LayoutGrid,
   Search,
@@ -26,9 +27,10 @@ import { CalculatorView } from './components/CalculatorView';
 import { TrackingView } from './components/TrackingView';
 import { AiAssistantView } from './components/AiAssistantView';
 import { ReelsView } from './components/ReelsView';
-import { StoresView } from './components/StoresView';
+import { StoresView, type StoreChannelTab } from './components/StoresView';
 import { MerchantStudioView } from './components/MerchantStudioView';
 import { ProfileView } from './components/ProfileView';
+import { SettingsView, type SettingsPanelId } from './components/SettingsView';
 import { BagDrawer } from './components/BagDrawer';
 import { SignInModal } from './components/SignInModal';
 import { ShareSheetModal } from './components/ShareSheetModal';
@@ -55,6 +57,17 @@ interface PublicCmsPayload {
   products: GadgetPost[];
   reels: GadgetReel[];
   pages?: CmsPageContent;
+}
+
+interface ViewSnapshot {
+  activeView: ActiveView;
+  feedScope: FeedScope;
+  marketTab: MarketTab;
+  deviceSubcategory: DeviceSubcategoryFilter;
+  selectedProductId: string | null;
+  selectedStoreMerchantId: string;
+  storeSubpage: StoreSubpage;
+  reelStartIndex: number;
 }
 
 function normalizeRoute(pathname: string): '/' | '/admin' | '/admin/login' {
@@ -90,7 +103,15 @@ function matchesDeviceSubcategory(
 
 function ShapesShell() {
   const mp = useMarketplace();
-  const { prefs, updatePref, toggleTheme } = useUserPreferences();
+  const {
+    prefs,
+    updatePref,
+    toggleTheme,
+    addRecentPost,
+    removeRecentPost,
+    clearRecentHistory,
+    resetLocalCache,
+  } = useUserPreferences();
 
   // Route state for '/', '/admin', '/admin/login'
   const [route, setRoute] = useState<'/' | '/admin' | '/admin/login'>(() =>
@@ -118,16 +139,29 @@ function ShapesShell() {
     useState<ActiveView>('feed');
   const [selectedStoreMerchantId, setSelectedStoreMerchantId] = useState('shapes_inc');
   const [storeSubpage, setStoreSubpage] = useState<StoreSubpage>('channel');
+  const [storeChannelTab, setStoreChannelTab] = useState<StoreChannelTab | undefined>(undefined);
 
   const [merchantFilterId, setMerchantFilterId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchExpanded, setSearchExpanded] = useState(false);
   const [sellPrefill, setSellPrefill] = useState<SellPrefill | null>(null);
   const [bagOpen, setBagOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsPanel, setSettingsPanel] = useState<SettingsPanelId>('root');
   const [signInModalReason, setSignInModalReason] = useState<string | null>(null);
   const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+  const [swipeBackPx, setSwipeBackPx] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
+  const navStackRef = useRef<ViewSnapshot[]>([]);
+  const isRestoringHistoryRef = useRef(false);
+  const edgeSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const openSettings = useCallback((panel: SettingsPanelId = 'root') => {
+    setSettingsPanel(panel);
+    setSettingsOpen(true);
+  }, []);
 
   const requireSignIn = useCallback((reason: string) => {
     setSignInModalReason(reason);
@@ -142,12 +176,206 @@ function ShapesShell() {
     setRoute(next);
   }, []);
 
+  const captureSnapshot = useCallback((): ViewSnapshot => ({
+    activeView,
+    feedScope,
+    marketTab,
+    deviceSubcategory,
+    selectedProductId,
+    selectedStoreMerchantId,
+    storeSubpage,
+    reelStartIndex,
+  }), [
+    activeView,
+    feedScope,
+    marketTab,
+    deviceSubcategory,
+    selectedProductId,
+    selectedStoreMerchantId,
+    storeSubpage,
+    reelStartIndex,
+  ]);
+
+  const applySnapshot = useCallback((snap: ViewSnapshot) => {
+    isRestoringHistoryRef.current = true;
+    setActiveView(snap.activeView);
+    setFeedScope(snap.feedScope);
+    setMarketTab(snap.marketTab);
+    setDeviceSubcategory(snap.deviceSubcategory);
+    setSelectedProductId(snap.selectedProductId);
+    setSelectedStoreMerchantId(snap.selectedStoreMerchantId);
+    setStoreSubpage(snap.storeSubpage);
+    setReelStartIndex(snap.reelStartIndex);
+    window.setTimeout(() => {
+      isRestoringHistoryRef.current = false;
+    }, 0);
+  }, []);
+
+  const pushCurrentSnapshot = useCallback(() => {
+    if (isRestoringHistoryRef.current) return;
+    const snap = captureSnapshot();
+    navStackRef.current = [...navStackRef.current.slice(-29), snap];
+    try {
+      window.history.pushState(
+        { shapesViewSnap: true, depth: navStackRef.current.length },
+        '',
+        window.location.pathname,
+      );
+    } catch {
+      // Ignore history API restrictions
+    }
+  }, [captureSnapshot]);
+
+  const goBackOneStep = useCallback(() => {
+    if (settingsOpen) {
+      setSettingsOpen(false);
+      return;
+    }
+    if (sharePayload) {
+      setSharePayload(null);
+      return;
+    }
+    if (signInModalReason) {
+      setSignInModalReason(null);
+      return;
+    }
+    if (bagOpen) {
+      setBagOpen(false);
+      return;
+    }
+    if (searchExpanded) {
+      setSearchQuery('');
+      setSearchExpanded(false);
+      return;
+    }
+    const prev = navStackRef.current.pop();
+    if (prev) {
+      applySnapshot(prev);
+      return;
+    }
+    if (activeView !== 'feed') {
+      setActiveView('feed');
+    }
+  }, [
+    settingsOpen,
+    sharePayload,
+    signInModalReason,
+    bagOpen,
+    searchExpanded,
+    activeView,
+    applySnapshot,
+  ]);
+
   useEffect(() => {
     const onPopState = () => {
-      setRoute(normalizeRoute(window.location.pathname));
+      const nextRoute = normalizeRoute(window.location.pathname);
+      setRoute(nextRoute);
+      if (nextRoute === '/' && navStackRef.current.length > 0) {
+        const prev = navStackRef.current.pop();
+        if (prev) applySnapshot(prev);
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
+  }, [applySnapshot]);
+
+  // Global left-edge swipe-back gesture for touch devices
+  useEffect(() => {
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        edgeSwipeStartRef.current = null;
+        return;
+      }
+      const touch = e.touches[0];
+      // Trigger strictly from the left 32px edge so carousels, tabs & maps aren't interrupted
+      if (touch.clientX <= 32) {
+        edgeSwipeStartRef.current = { x: touch.clientX, y: touch.clientY };
+      } else {
+        edgeSwipeStartRef.current = null;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const start = edgeSwipeStartRef.current;
+      if (!start || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = touch.clientX - start.x;
+      const dy = Math.abs(touch.clientY - start.y);
+      if (dy > 40 && dy > dx) {
+        edgeSwipeStartRef.current = null;
+        setSwipeBackPx(0);
+        return;
+      }
+      if (dx > 8 && dx > dy * 1.2) {
+        setSwipeBackPx(Math.min(110, dx));
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      const start = edgeSwipeStartRef.current;
+      edgeSwipeStartRef.current = null;
+      if (!start) {
+        setSwipeBackPx(0);
+        return;
+      }
+      const endX = e.changedTouches[0]?.clientX ?? start.x;
+      const dx = endX - start.x;
+      setSwipeBackPx(0);
+      if (dx >= 68) {
+        goBackOneStep();
+      }
+    };
+
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    return () => {
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+    };
+  }, [goBackOneStep]);
+
+  // Close floating search bar when clicking/tapping outside it
+  useEffect(() => {
+    if (!searchExpanded) return;
+    const onOutside = (e: MouseEvent | TouchEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setSearchExpanded(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    window.addEventListener('touchstart', onOutside);
+    return () => {
+      window.removeEventListener('mousedown', onOutside);
+      window.removeEventListener('touchstart', onOutside);
+    };
+  }, [searchExpanded]);
+
+  // Deep-link handling for external WhatsApp / Telegram Profile & Price List links
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const storeParam = params.get('store');
+    const tabParam = params.get('tab');
+    const postParam = params.get('post');
+    if (storeParam) {
+      setSelectedStoreMerchantId(storeParam);
+      setStoreSubpage('channel');
+      if (
+        tabParam === 'price_lists' ||
+        tabParam === 'videos' ||
+        tabParam === 'reels' ||
+        tabParam === 'posts' ||
+        tabParam === 'reviews' ||
+        tabParam === 'communities'
+      ) {
+        setStoreChannelTab(tabParam);
+      }
+      setActiveView('stores');
+    } else if (postParam) {
+      setSelectedProductId(postParam);
+      setActiveView('product_viewer');
+    }
   }, []);
 
   const loadPublicCms = useCallback(async () => {
@@ -280,6 +508,7 @@ function ShapesShell() {
 
   const activeMerchantFilter = mp.merchants.find((m) => m.id === merchantFilterId) || null;
   const isReelsMode = route === '/' && activeView === 'reels';
+  const isAiMode = route === '/' && activeView === 'ai';
 
   const activeProductPost = useMemo(
     () =>
@@ -291,6 +520,10 @@ function ShapesShell() {
 
   const openProductViewer = useCallback(
     (postId: string) => {
+      addRecentPost(postId);
+      if (activeView !== 'product_viewer' || selectedProductId !== postId) {
+        pushCurrentSnapshot();
+      }
       if (activeView !== 'product_viewer') {
         setPreviousViewBeforeProduct(activeView === 'reels' ? 'feed' : activeView);
       }
@@ -298,17 +531,24 @@ function ShapesShell() {
       setActiveView('product_viewer');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [activeView],
+    [activeView, selectedProductId, addRecentPost, pushCurrentSnapshot],
   );
 
   const openMerchantStore = useCallback(
     (merchantId: string, nextSubpage: StoreSubpage = 'channel') => {
+      if (
+        activeView !== 'stores' ||
+        selectedStoreMerchantId !== merchantId ||
+        storeSubpage !== nextSubpage
+      ) {
+        pushCurrentSnapshot();
+      }
       setSelectedStoreMerchantId(merchantId);
       setStoreSubpage(nextSubpage);
       setActiveView('stores');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [],
+    [activeView, selectedStoreMerchantId, storeSubpage, pushCurrentSnapshot],
   );
 
   const handleNavigate = (view: ActiveView) => {
@@ -321,6 +561,9 @@ function ShapesShell() {
       openMerchantStore(selectedStoreMerchantId || mp.merchants[0]?.id || 'shapes_inc', 'info');
       return;
     }
+    if (view !== activeView) {
+      pushCurrentSnapshot();
+    }
     if (view === 'stores') {
       setStoreSubpage('channel');
     }
@@ -331,6 +574,9 @@ function ShapesShell() {
   };
 
   const handleSelectFeedScope = (scope: FeedScope) => {
+    if (scope !== feedScope) {
+      pushCurrentSnapshot();
+    }
     setFeedScope(scope);
     if (scope !== 'market') {
       setMarketTab('all');
@@ -437,7 +683,7 @@ function ShapesShell() {
       )}
 
       {/* Single-line Top Bar: 7-Dot Cube Logo + Shapes + All/News/Market/Delivery/Price Tracker/Calculator/Tracking + Sign in / Bag */}
-      {!isReelsMode && (
+      {!isReelsMode && !isAiMode && (
         <Header
           activeView={activeView}
           feedScope={feedScope}
@@ -475,30 +721,68 @@ function ShapesShell() {
             openSearch();
           }}
         />
+      ) : isAiMode ? (
+        <AiAssistantView
+          posts={combinedPosts}
+          turns={shapesAi.turns}
+          loading={shapesAi.loading}
+          isSignedIn={Boolean(mp.firebaseUser)}
+          busyAction={mp.busyAction}
+          onSendPrompt={shapesAi.sendPrompt}
+          onSubmitGadgetRequest={mp.submitGadgetRequest}
+          onMarkSuggestionSubmitted={shapesAi.markSuggestionSubmitted}
+          onRequireSignIn={requireSignIn}
+          onNavigate={handleNavigate}
+          onClearChat={shapesAi.clearChat}
+          onBack={goBackOneStep}
+          onNotify={mp.notify}
+        />
       ) : (
         <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 pb-24">
           {activeView === 'profile' && (
             <ProfileView
               userProfile={mp.userProfile}
               prefs={prefs}
-              onUpdatePref={updatePref}
-              onToggleTheme={toggleTheme}
+              posts={combinedPosts}
+              reels={combinedReels}
+              bagPosts={bagPosts}
+              likedPostIds={mp.likedPostIds}
+              likedReelIds={mp.likedReelIds}
               likedCount={likedCount}
               bagCount={mp.bagPostIds.length}
               customerRequests={mp.customerRequests}
               customerOrders={mp.customerOrders}
+              gadgetRequests={mp.gadgetRequests}
+              customerEnquiries={mp.customerEnquiries}
+              merchantEnquiries={mp.merchantEnquiries}
+              merchantOrders={mp.merchantOrders}
               merchants={mp.merchants}
               ownedMerchants={mp.ownedMerchants}
               referralCodes={mp.referralCodes}
+              hasUnreadAi={shapesAi.hasUnreadAi}
+              isNativeAdminOrMerchant={mp.isNativeAdminOrMerchant}
+              isMerchantActive={mp.isMerchantActive}
+              viewAsCustomer={mp.viewAsCustomer}
+              setViewAsCustomer={mp.setViewAsCustomer}
               busyAction={mp.busyAction}
+              onUpdatePref={updatePref}
+              onRemoveRecentPost={removeRecentPost}
               onSignIn={() => void mp.signInWithGoogle()}
               onSignOut={mp.signOutUser}
-              onUpdateDisplayName={mp.updateDisplayName}
               onUpdateOrderStatus={mp.updateOrderStatus}
               onGenerateReferralCode={mp.generateReferralCode}
               onRevokeReferralCode={mp.revokeReferralCode}
               onRedeemReferralCode={mp.redeemReferralCodeAndUpgrade}
-              onOpenMerchantStore={(merchantId) => openMerchantStore(merchantId, 'channel')}
+              onOpenProductViewer={openProductViewer}
+              onGoToReels={(startIdx = 0) => {
+                setReelStartIndex(startIdx);
+                setActiveView('reels');
+              }}
+              onOpenMerchantStore={(merchantId, subpage = 'channel') =>
+                openMerchantStore(merchantId, subpage)
+              }
+              onOpenSettings={openSettings}
+              onOpenSearch={openSearch}
               onNavigate={handleNavigate}
               onOpenBag={() => setBagOpen(true)}
               onNotify={mp.notify}
@@ -635,22 +919,6 @@ function ShapesShell() {
             <TrackingView defaultCity={prefs.defaultCity} onNotify={mp.notify} />
           )}
 
-          {activeView === 'ai' && (
-            <AiAssistantView
-              posts={combinedPosts}
-              turns={shapesAi.turns}
-              loading={shapesAi.loading}
-              isSignedIn={Boolean(mp.firebaseUser)}
-              busyAction={mp.busyAction}
-              onSendPrompt={shapesAi.sendPrompt}
-              onSubmitGadgetRequest={mp.submitGadgetRequest}
-              onMarkSuggestionSubmitted={shapesAi.markSuggestionSubmitted}
-              onRequireSignIn={requireSignIn}
-              onNavigate={handleNavigate}
-              onClearChat={shapesAi.clearChat}
-            />
-          )}
-
           {(activeView === 'stores' || activeView === 'sell') && (
             <StoresView
               merchants={filteredMerchants}
@@ -659,6 +927,7 @@ function ShapesShell() {
               reels={combinedReels}
               selectedMerchantId={selectedStoreMerchantId}
               initialSubpage={activeView === 'sell' ? 'info' : storeSubpage}
+              initialChannelTab={storeChannelTab}
               aboutOverrides={cmsData.pages?.about}
               sellPrefill={sellPrefill}
               customerRequests={filteredCustomerRequests}
@@ -670,6 +939,8 @@ function ShapesShell() {
               setViewAsCustomer={mp.setViewAsCustomer}
               onSelectMerchant={(merchantId) => setSelectedStoreMerchantId(merchantId)}
               onSubpageChange={setStoreSubpage}
+              onChannelTabChange={setStoreChannelTab}
+              onShareItem={setSharePayload}
               onOpenProductViewer={(postId) => openProductViewer(postId)}
               onGoToReels={(idx) => {
                 setReelStartIndex(idx);
@@ -719,14 +990,17 @@ function ShapesShell() {
               onRevokeReferralCode={mp.revokeReferralCode}
               onRedeemReferralCode={mp.redeemReferralCodeAndUpgrade}
               onOpenMerchantStore={(merchantId) => openMerchantStore(merchantId, 'channel')}
+              onOpenSettings={() => openSettings('root')}
+              onOpenProfile={() => handleNavigate('profile')}
+              onShareItem={setSharePayload}
               onNotify={mp.notify}
             />
           )}
         </main>
       )}
 
-      {/* Minimalist Footer (Hidden in Reels) */}
-      {!isReelsMode && (
+      {/* Minimalist Footer (Hidden in Reels & AI Chat) */}
+      {!isReelsMode && !isAiMode && (
         <footer className="border-t border-[#E4E4E0] dark:border-[#2A2A27] bg-white dark:bg-[#191918] pb-20">
           <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#686763] dark:text-[#A1A19B]">
             <p>Shapes · Verified gadget dealers &amp; pricing network.</p>
@@ -810,7 +1084,7 @@ function ShapesShell() {
       )}
 
       {/* Centered Bottom Navigation Oval (left) + Search & AI Icon Oval (right) */}
-      {!isReelsMode && (
+      {!isReelsMode && !isAiMode && (
         <div className="fixed bottom-4 sm:bottom-5 inset-x-0 z-30 pointer-events-none flex justify-center px-4">
           {!searchExpanded ? (
             <div className="pointer-events-auto flex items-center gap-3 sm:gap-5">
@@ -882,6 +1156,7 @@ function ShapesShell() {
             </div>
           ) : (
             <div
+              ref={searchBoxRef}
               role="search"
               aria-label="Global marketplace search"
               className="pointer-events-auto flex items-center gap-2 w-full max-w-lg bg-white/95 dark:bg-[#191918]/95 backdrop-blur-md border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl px-2 py-1.5 shadow-lg"
@@ -945,6 +1220,57 @@ function ShapesShell() {
         onClose={() => setSharePayload(null)}
         onNotify={mp.notify}
       />
+
+      <SettingsView
+        open={settingsOpen}
+        initialPanel={settingsPanel}
+        onClose={() => setSettingsOpen(false)}
+        userProfile={mp.userProfile}
+        prefs={prefs}
+        onUpdatePref={updatePref}
+        onToggleTheme={toggleTheme}
+        onClearHistory={clearRecentHistory}
+        onResetLocalCache={resetLocalCache}
+        bagCount={mp.bagPostIds.length}
+        likedCount={likedCount}
+        customerOrders={mp.customerOrders}
+        gadgetRequests={mp.gadgetRequests}
+        customerEnquiries={mp.customerEnquiries}
+        merchants={mp.merchants}
+        ownedMerchants={mp.ownedMerchants}
+        referralCodes={mp.referralCodes}
+        isNativeAdminOrMerchant={mp.isNativeAdminOrMerchant}
+        viewAsCustomer={mp.viewAsCustomer}
+        setViewAsCustomer={mp.setViewAsCustomer}
+        busyAction={mp.busyAction}
+        onSignIn={() => void mp.signInWithGoogle()}
+        onSignOut={mp.signOutUser}
+        onUpdateDisplayName={mp.updateDisplayName}
+        onUpdateOrderStatus={mp.updateOrderStatus}
+        onGenerateReferralCode={mp.generateReferralCode}
+        onRevokeReferralCode={mp.revokeReferralCode}
+        onRedeemReferralCode={mp.redeemReferralCodeAndUpgrade}
+        onOpenMerchantStore={(merchantId, subpage = 'channel') =>
+          openMerchantStore(merchantId, subpage)
+        }
+        onNavigate={handleNavigate}
+        onNotify={mp.notify}
+      />
+
+      {/* Left-Edge Swipe-Back Visual Indicator */}
+      {swipeBackPx > 8 && (
+        <div
+          aria-hidden="true"
+          style={{ transform: `translate3d(${Math.min(56, swipeBackPx * 0.55) - 44}px, -50%, 0)` }}
+          className={`fixed left-0 top-1/2 z-[60] w-11 h-11 rounded-full flex items-center justify-center shadow-lg pointer-events-none transition-colors ${
+            swipeBackPx >= 68
+              ? 'bg-[#D94E28] text-white'
+              : 'bg-white/95 dark:bg-[#191918]/95 text-[#141413] dark:text-[#F4F4F0] border border-[#E4E4E0] dark:border-[#2A2A27]'
+          }`}
+        >
+          <ArrowLeft className="w-5 h-5" />
+        </div>
+      )}
 
       {/* Toast Feedback */}
       {mp.toastMessage && (

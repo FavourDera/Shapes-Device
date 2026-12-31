@@ -172,8 +172,12 @@ export function NewsView({ searchQuery = '', cmsArticles = [], onNavigate }: New
           role="dialog"
           aria-modal="true"
           aria-label={selectedArticle.title}
+          onClick={() => setSelectedArticle(null)}
         >
-          <div className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl max-w-3xl w-full overflow-hidden max-h-[92vh] flex flex-col">
+          <div
+            className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl max-w-3xl w-full overflow-hidden max-h-[92vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="w-full aspect-video bg-[#141413] relative shrink-0">
               {selectedArticle.videoUrl ? (
                 <video

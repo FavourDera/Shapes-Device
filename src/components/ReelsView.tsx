@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BadgeCheck,
+  ChevronUp,
   ExternalLink,
   Eye,
   Film,
@@ -85,6 +86,11 @@ export function ReelsView({
   const [checkoutCity, setCheckoutCity] = useState(defaultCity);
   const [showCityForm, setShowCityForm] = useState(false);
   const [submittingOrder, setSubmittingOrder] = useState(false);
+
+  // Description Slide-Up Sheet State (triggered by clicking reel title)
+  const [descReel, setDescReel] = useState<GadgetReel | null>(null);
+  const [descDragY, setDescDragY] = useState(0);
+  const descDragStartY = useRef<number | null>(null);
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const slideRefs = useRef<(HTMLElement | null)[]>([]);
@@ -176,20 +182,23 @@ export function ReelsView({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (popupReel) {
+        if (descReel) {
+          setDescReel(null);
+          setDescDragY(0);
+        } else if (popupReel) {
           setPopupReel(null);
           setShowCityForm(false);
         } else {
           onNavigate('feed');
         }
-      } else if (e.key === ' ' && !popupReel) {
+      } else if (e.key === ' ' && !popupReel && !descReel) {
         e.preventDefault();
         setPlaying((p) => !p);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onNavigate, popupReel]);
+  }, [onNavigate, popupReel, descReel]);
 
   const progressPct = activeDurationSec > 0 ? Math.min(100, (currentTimeSec / activeDurationSec) * 100) : 0;
 
@@ -218,6 +227,11 @@ export function ReelsView({
   const popupMerchant = useMemo(
     () => (popupReel ? merchants.find((m) => m.id === popupReel.merchantId) : undefined),
     [popupReel, merchants],
+  );
+  const descPost = useMemo(() => (descReel ? getLinkedPost(descReel) : undefined), [descReel, posts]);
+  const descMerchant = useMemo(
+    () => (descReel ? merchants.find((m) => m.id === descReel.merchantId) : undefined),
+    [descReel, merchants],
   );
 
   const handleOpenBuyPopup = (reel: GadgetReel) => {
@@ -554,18 +568,178 @@ export function ReelsView({
                     </button>
                   </div>
 
-                  <h1 className="font-display text-lg sm:text-2xl font-semibold leading-snug">
-                    {reel.title}
-                  </h1>
-                  <p className="text-xs sm:text-sm text-white/85 line-clamp-2 leading-relaxed">
-                    {reel.caption}
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDescReel(reel);
+                      setDescDragY(0);
+                    }}
+                    aria-label={`Read description for ${reel.title}`}
+                    className="group w-full max-w-md flex items-center gap-1.5 text-left rounded-lg py-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                  >
+                    <h1 className="font-display text-lg sm:text-xl font-semibold leading-snug text-white line-clamp-1 group-hover:underline">
+                      {reel.title}
+                    </h1>
+                    <ChevronUp className="w-4 h-4 text-white/80 shrink-0 group-hover:-translate-y-0.5 transition-transform" />
+                  </button>
                 </div>
               </div>
             </article>
           );
         })}
       </div>
+
+      {/* Slide-Up Product Description Sheet triggered by clicking the Reel Title */}
+      {descReel && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reel-desc-sheet-title"
+          onClick={() => {
+            setDescReel(null);
+            setDescDragY(0);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onTouchStart={(e) => {
+              descDragStartY.current = e.touches[0].clientY;
+            }}
+            onTouchMove={(e) => {
+              if (descDragStartY.current === null) return;
+              const dy = e.touches[0].clientY - descDragStartY.current;
+              if (dy > 0) {
+                setDescDragY(dy);
+              }
+            }}
+            onTouchEnd={() => {
+              if (descDragY > 90) {
+                setDescReel(null);
+              }
+              setDescDragY(0);
+              descDragStartY.current = null;
+            }}
+            style={
+              descDragY > 0
+                ? { transform: `translateY(${descDragY}px)`, transition: 'none' }
+                : undefined
+            }
+            className="w-full max-w-xl rounded-t-3xl border-t border-x border-white/15 bg-[#191918] text-[#F4F4F0] shadow-2xl overflow-hidden max-h-[76dvh] flex flex-col transition-transform duration-200"
+          >
+            {/* Drag Handle */}
+            <div className="pt-3 pb-1 flex justify-center shrink-0">
+              <span className="w-10 h-1 rounded-full bg-white/30" />
+            </div>
+
+            <div className="flex items-start justify-between gap-3 px-5 pt-2 pb-3 border-b border-white/10 shrink-0">
+              <div className="min-w-0 space-y-1">
+                <p className="text-[11px] font-medium text-[#A1A19B]">Description</p>
+                <h2
+                  id="reel-desc-sheet-title"
+                  className="font-display text-lg font-bold leading-snug text-white"
+                >
+                  {descPost?.title || descReel.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close description"
+                onClick={() => {
+                  setDescReel(null);
+                  setDescDragY(0);
+                }}
+                className="w-9 h-9 rounded-full inline-flex items-center justify-center text-white/80 hover:bg-white/10 shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto px-5 py-4 space-y-4">
+              {/* Merchant & Price row */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const mId = descReel.merchantId;
+                    setDescReel(null);
+                    onOpenMerchantStore(mId);
+                  }}
+                  className="inline-flex items-center gap-2.5 text-left group min-w-0"
+                >
+                  <MerchantAvatar
+                    merchant={
+                      descMerchant || {
+                        id: descReel.merchantId,
+                        storeName: descReel.merchantName,
+                      }
+                    }
+                    size="sm"
+                  />
+                  <div className="min-w-0">
+                    <span className="inline-flex items-center gap-1 text-sm font-semibold text-white group-hover:underline">
+                      <span className="truncate">{descReel.merchantName}</span>
+                      <BadgeCheck className="w-4 h-4 text-[#D94E28] shrink-0" />
+                    </span>
+                    <p className="text-[11px] text-[#A1A19B]">
+                      {descPost?.subcategory || descReel.subcategory || descReel.category} ·{' '}
+                      {descPost?.condition || 'Mint Open-Box'}
+                    </p>
+                  </div>
+                </button>
+                <p className="font-mono text-lg font-bold text-[#D94E28] tabular-nums">
+                  ${(descPost?.price ?? descReel.price).toLocaleString()}
+                </p>
+              </div>
+
+              {/* Full Un-truncated Product Description */}
+              <p className="text-sm leading-relaxed text-[#E4E4E0] whitespace-pre-line">
+                {descPost?.caption || descReel.caption}
+              </p>
+
+              {descPost?.specs && descPost.specs.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {descPost.specs.map((spec, idx) => (
+                    <span
+                      key={idx}
+                      className="font-mono text-[11px] px-2.5 py-1 rounded-md bg-white/8 border border-white/12 text-[#E4E4E0]"
+                    >
+                      {spec}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5 pt-2 pb-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = descReel;
+                    setDescReel(null);
+                    handleOpenBuyPopup(target);
+                  }}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#D94E28] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#BF411F]"
+                >
+                  <ShoppingBag className="w-4 h-4" />
+                  <span>Buy now</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = descReel;
+                    setDescReel(null);
+                    onInspectProduct(target);
+                  }}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/25 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/10"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  <span>Full page</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Quick Device Details Pop-Up triggered by clicking Buy beside Merchant Logo */}
       {popupReel && (

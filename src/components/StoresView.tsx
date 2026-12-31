@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   BadgeCheck,
   Clock,
+  Copy,
   FileText,
   Film,
   Grid,
@@ -13,11 +14,13 @@ import {
   Play,
   Plus,
   Send,
+  Share2,
   ShieldCheck,
   Sparkles,
   Star,
   Tag,
   Trash2,
+  Upload,
   Video,
   X,
 } from 'lucide-react';
@@ -40,13 +43,24 @@ import type {
   SellMessage,
   SellPrefill,
   SellRequest,
+  SharePayload,
 } from '../types/marketplace';
 import { MerchantAvatar } from './MerchantAvatar';
 import { SafeImage } from './SafeImage';
 import { SellViaStoreView } from './SellViaStoreView';
+import { PriceListImportModal } from './PriceListImportModal';
 import type { StoreSubpage } from './ProductViewerView';
+import {
+  COMMUNITY_UPDATED_EVENT,
+  copyTextToClipboard,
+  getMerchantPriceListUrl,
+  getMerchantProfileUrl,
+  loadMerchantCommunityPosts,
+  saveMerchantCommunityPosts,
+} from '../utils/storeLinks';
 
-type ChannelTab = 'videos' | 'reels' | 'posts' | 'price_lists' | 'reviews' | 'communities';
+export type StoreChannelTab = 'videos' | 'reels' | 'posts' | 'price_lists' | 'reviews' | 'communities';
+type ChannelTab = StoreChannelTab;
 
 const PRICE_CATEGORIES = [
   'All',
@@ -85,6 +99,7 @@ interface StoresViewProps {
   reels: GadgetReel[];
   selectedMerchantId: string;
   initialSubpage?: StoreSubpage;
+  initialChannelTab?: StoreChannelTab;
   aboutOverrides?: CmsPageContent['about'];
   sellPrefill?: SellPrefill | null;
   customerRequests: SellRequest[];
@@ -96,6 +111,8 @@ interface StoresViewProps {
   setViewAsCustomer: (val: boolean) => void;
   onSelectMerchant: (merchantId: string) => void;
   onSubpageChange?: (subpage: StoreSubpage) => void;
+  onChannelTabChange?: (tab: StoreChannelTab) => void;
+  onShareItem?: (payload: SharePayload) => void;
   onOpenProductViewer: (postId: string) => void;
   onGoToReels: (startIndex: number) => void;
   onSignIn: () => void;
@@ -129,28 +146,12 @@ interface StoresViewProps {
   onNotify: (msg: string) => void;
 }
 
-const COMMUNITY_STORAGE_PREFIX = 'shapes_merchant_community_v1_';
-
 function loadSavedCommunityPosts(merchantId: string): MerchantCommunityPost[] {
-  try {
-    const raw = window.localStorage.getItem(`${COMMUNITY_STORAGE_PREFIX}${merchantId}`);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as MerchantCommunityPost[]) : [];
-  } catch {
-    return [];
-  }
+  return loadMerchantCommunityPosts(merchantId);
 }
 
 function saveCommunityPosts(merchantId: string, items: MerchantCommunityPost[]) {
-  try {
-    window.localStorage.setItem(
-      `${COMMUNITY_STORAGE_PREFIX}${merchantId}`,
-      JSON.stringify(items),
-    );
-  } catch {
-    // Non-fatal storage quota error
-  }
+  saveMerchantCommunityPosts(merchantId, items);
 }
 
 export function StoresView({
@@ -160,6 +161,7 @@ export function StoresView({
   reels,
   selectedMerchantId,
   initialSubpage = 'channel',
+  initialChannelTab,
   aboutOverrides,
   sellPrefill,
   customerRequests,
@@ -171,6 +173,8 @@ export function StoresView({
   setViewAsCustomer,
   onSelectMerchant,
   onSubpageChange,
+  onChannelTabChange,
+  onShareItem,
   onOpenProductViewer,
   onGoToReels,
   onSignIn,
@@ -206,7 +210,8 @@ export function StoresView({
   }, [allMerchants, merchantList, selectedMerchantId, posts.length]);
 
   const [subpage, setSubpage] = useState<StoreSubpage>(initialSubpage);
-  const [channelTab, setChannelTab] = useState<ChannelTab>('videos');
+  const [channelTab, setChannelTab] = useState<ChannelTab>(initialChannelTab || 'videos');
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
   // Community post composer state
   const [savedCommunity, setSavedCommunity] = useState<MerchantCommunityPost[]>([]);
@@ -249,10 +254,59 @@ export function StoresView({
   }, [initialSubpage, activeMerchant.id]);
 
   useEffect(() => {
+    if (initialChannelTab) {
+      setChannelTab(initialChannelTab);
+    }
+  }, [initialChannelTab, activeMerchant.id]);
+
+  useEffect(() => {
     setSavedCommunity(loadSavedCommunityPosts(activeMerchant.id));
     setComposerOpen(false);
     setPriceCategoryFilter('All');
   }, [activeMerchant.id]);
+
+  useEffect(() => {
+    const onUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ merchantId?: string }>).detail;
+      if (!detail?.merchantId || detail.merchantId === activeMerchant.id) {
+        setSavedCommunity(loadSavedCommunityPosts(activeMerchant.id));
+      }
+    };
+    window.addEventListener(COMMUNITY_UPDATED_EVENT, onUpdated);
+    return () => window.removeEventListener(COMMUNITY_UPDATED_EVENT, onUpdated);
+  }, [activeMerchant.id]);
+
+  const handleShareProfileLink = () => {
+    const url = getMerchantProfileUrl(activeMerchant.id);
+    if (onShareItem) {
+      onShareItem({
+        title: `${activeMerchant.storeName} on Shapes`,
+        text: `Browse verified devices & reviews from ${activeMerchant.storeName}.`,
+        url,
+        merchantName: activeMerchant.storeName,
+      });
+    } else {
+      void copyTextToClipboard(url).then((ok) =>
+        onNotify(ok ? 'Store profile link copied.' : url),
+      );
+    }
+  };
+
+  const handleSharePriceListLink = () => {
+    const url = getMerchantPriceListUrl(activeMerchant.id);
+    if (onShareItem) {
+      onShareItem({
+        title: `${activeMerchant.storeName} Price List`,
+        text: `Check the latest verified prices from ${activeMerchant.storeName} and pick any device to request.`,
+        url,
+        merchantName: activeMerchant.storeName,
+      });
+    } else {
+      void copyTextToClipboard(url).then((ok) =>
+        onNotify(ok ? 'Price list link copied.' : url),
+      );
+    }
+  };
 
   useEffect(() => {
     return onSubscribeReviews(activeMerchant.id, setReviews);
@@ -954,6 +1008,24 @@ export function StoresView({
             <MapPin className="w-4 h-4 text-[#D94E28]" />
             <span>Store Locations ({locationsList.length})</span>
           </button>
+
+          <button
+            type="button"
+            onClick={handleShareProfileLink}
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium bg-[#F7F7F5] dark:bg-[#232320] text-[#141413] dark:text-[#F4F4F0] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg hover:border-[#D94E28] transition-colors whitespace-nowrap shrink-0"
+          >
+            <Share2 className="w-4 h-4 text-[#D94E28]" />
+            <span>Share Profile</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSharePriceListLink}
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium bg-[#F7F7F5] dark:bg-[#232320] text-[#141413] dark:text-[#F4F4F0] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg hover:border-[#D94E28] transition-colors whitespace-nowrap shrink-0"
+          >
+            <Copy className="w-4 h-4 text-[#D94E28]" />
+            <span>Share Price List</span>
+          </button>
         </div>
       </section>
 
@@ -1146,18 +1218,37 @@ export function StoresView({
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setChannelTab('communities');
-                setPostType('price_list');
-                setComposerOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] rounded-lg whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Price List</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSharePriceListLink}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] text-[#141413] dark:text-[#F4F4F0] rounded-lg hover:border-[#D94E28] whitespace-nowrap shrink-0"
+              >
+                <Share2 className="w-3.5 h-3.5 text-[#D94E28]" />
+                <span>Share Link</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#D94E28] text-white rounded-lg hover:bg-[#BF411F] whitespace-nowrap shrink-0"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Upload Word / PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setChannelTab('communities');
+                  onChannelTabChange?.('communities');
+                  setPostType('price_list');
+                  setComposerOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] rounded-lg whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Manual Entry</span>
+              </button>
+            </div>
           </div>
 
           {filteredPriceItems.length === 0 ? (
@@ -1420,18 +1511,28 @@ export function StoresView({
 
               {postType === 'price_list' && (
                 <div className="space-y-2.5 pt-2 border-t border-[#F0F0EC] dark:border-[#262623]">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[#141413] dark:text-[#F4F4F0]">
                       Price List Rows
                     </span>
-                    <button
-                      type="button"
-                      onClick={handleAddPriceRow}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[#D94E28] hover:underline"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add Item Row</span>
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setImportModalOpen(true)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#D94E28] hover:underline"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Import Word / PDF / Paste</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleAddPriceRow}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[#141413] dark:text-[#F4F4F0] hover:underline"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Item Row</span>
+                      </button>
+                    </div>
                   </div>
 
                   {priceRows.map((row) => (
@@ -1595,10 +1696,12 @@ export function StoresView({
           role="dialog"
           aria-modal="true"
           aria-label={`Request ${enquiryTarget.model}`}
+          onClick={() => setEnquiryTarget(null)}
           className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
         >
           <form
             onSubmit={handleSendEnquiry}
+            onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-5 space-y-4 shadow-xl"
           >
             <div className="flex items-start justify-between gap-3">
@@ -1684,6 +1787,18 @@ export function StoresView({
           </form>
         </div>
       )}
+      <PriceListImportModal
+        open={importModalOpen}
+        merchant={activeMerchant}
+        onClose={() => setImportModalOpen(false)}
+        onPublished={(count) => {
+          setSavedCommunity(loadSavedCommunityPosts(activeMerchant.id));
+          setChannelTab('price_lists');
+          onChannelTabChange?.('price_lists');
+          onNotify(`Updated ${activeMerchant.storeName} price list with ${count} devices.`);
+        }}
+        onNotify={onNotify}
+      />
     </div>
   );
 }

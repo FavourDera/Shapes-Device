@@ -16,4 +16,15 @@ console.error = (...args: unknown[]) => {
   }
 };
 
+// Clean up temporary cache-bust param after a hard recovery reload
+try {
+  const url = new URL(window.location.href);
+  if (url.searchParams.has('_r')) {
+    url.searchParams.delete('_r');
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  }
+} catch {
+  // Ignore URL parsing issues
+}
+
 createRoot(document.getElementById('root')!).render(<App />);

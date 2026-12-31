@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import multer from 'multer';
+import mammoth from 'mammoth';
+import { extractText as extractPdfText } from 'unpdf';
 import { getApp, getApps, initializeApp as initializeAdminApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
@@ -286,7 +288,7 @@ interface CmsPageContent {
 
 interface CmsSubmissionRecord {
   id: string;
-  type: 'sell_request' | 'order' | 'lost_device';
+  type: 'sell_request' | 'order' | 'lost_device' | 'feedback';
   customerName: string;
   customerEmail?: string;
   title: string;
@@ -638,13 +640,19 @@ async function startServer() {
 
   app.post('/api/public/submissions', (req: Request, res: Response) => {
     const body = req.body as Partial<CmsSubmissionRecord>;
-    const type = body?.type === 'order' ? 'order' : 'sell_request';
+    const type: CmsSubmissionRecord['type'] =
+      body?.type === 'order'
+        ? 'order'
+        : body?.type === 'feedback'
+        ? 'feedback'
+        : 'sell_request';
     const customerName = String(body?.customerName || '').trim().slice(0, 80);
     const title = String(body?.title || '').trim().slice(0, 120);
     const details = String(body?.details || '').trim().slice(0, 800);
-    const price = Number(body?.price);
+    const rawPrice = Number(body?.price);
+    const price = type === 'feedback' ? (Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : 0) : rawPrice;
 
-    if (!customerName || !title || !Number.isFinite(price) || price <= 0) {
+    if (!customerName || !title || (type !== 'feedback' && (!Number.isFinite(price) || price <= 0))) {
       res.status(400).json({ error: 'Valid customerName, title, and positive price are required.' });
       return;
     }
@@ -680,6 +688,568 @@ async function startServer() {
     store.submissions = store.submissions.slice(0, 200);
     writeCmsStore(store);
     res.status(201).json({ submission: record });
+  });
+
+  // ===========================================================================
+  // Price List Document & Table Parser Engine (Word .docx, PDF, CSV, Pasted Table)
+  // ===========================================================================
+  const USD_TO_NGN_RATE = 1550;
+  const priceListUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 10 * 1024 * 1024 },
+  });
+
+  interface ParsedPriceRow {
+    category: string;
+    model: string;
+    spec: string;
+    condition: string;
+    priceUsd: number;
+    originalPrice: number;
+    originalCurrency: 'NGN' | 'USD';
+    availability: 'In Stock' | 'Low Stock' | 'Pre-Order';
+  }
+
+  function decodeHtmlEntities(input: string): string {
+    return input
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'")
+      .replace(/&#8358;|&naira;/gi, '₦');
+  }
+
+  function stripHtmlTags(input: string): string {
+    return decodeHtmlEntities(input.replace(/<[^>]+>/g, ' '))
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function inferPriceCategory(model: string, spec: string, rawCat?: string): string {
+    const valid = [
+      'iPhones',
+      'MacBooks',
+      'Androids',
+      'Windows',
+      'Cameras',
+      'Electronics',
+      'Audio',
+      'Wearables',
+      'Accessories',
+    ];
+    if (rawCat) {
+      const lower = rawCat.toLowerCase();
+      const matched = valid.find(
+        (c) => c.toLowerCase() === lower || lower.includes(c.toLowerCase().replace(/s$/, '')),
+      );
+      if (matched) return matched;
+    }
+    const hay = `${model} ${spec}`.toLowerCase();
+    if (hay.includes('iphone')) return 'iPhones';
+    if (hay.includes('macbook') || hay.includes('mac mini') || hay.includes('imac') || hay.includes('mac studio')) {
+      return 'MacBooks';
+    }
+    if (
+      hay.includes('galaxy') ||
+      hay.includes('samsung') ||
+      hay.includes('pixel') ||
+      hay.includes('tecno') ||
+      hay.includes('infinix') ||
+      hay.includes('redmi') ||
+      hay.includes('xiaomi') ||
+      hay.includes('oneplus') ||
+      hay.includes('android')
+    ) {
+      return 'Androids';
+    }
+    if (
+      hay.includes('thinkpad') ||
+      hay.includes('dell') ||
+      hay.includes('hp ') ||
+      hay.includes('lenovo') ||
+      hay.includes('asus') ||
+      hay.includes('surface') ||
+      hay.includes('windows')
+    ) {
+      return 'Windows';
+    }
+    if (
+      hay.includes('camera') ||
+      hay.includes('sony a') ||
+      hay.includes('canon') ||
+      hay.includes('nikon') ||
+      hay.includes('fuji') ||
+      hay.includes('leica') ||
+      hay.includes('lens')
+    ) {
+      return 'Cameras';
+    }
+    if (
+      hay.includes('solar') ||
+      hay.includes('inverter') ||
+      hay.includes('panel') ||
+      hay.includes('battery') ||
+      hay.includes('air conditioner') ||
+      hay.includes('btu') ||
+      hay.includes('ups')
+    ) {
+      return 'Electronics';
+    }
+    if (
+      hay.includes('airpods') ||
+      hay.includes('headphone') ||
+      hay.includes('speaker') ||
+      hay.includes('synth') ||
+      hay.includes('mic') ||
+      hay.includes('audio')
+    ) {
+      return 'Audio';
+    }
+    if (hay.includes('watch') || hay.includes('ring') || hay.includes('fitbit')) {
+      return 'Wearables';
+    }
+    return 'Accessories';
+  }
+
+  function normalizeAvailability(raw?: string): 'In Stock' | 'Low Stock' | 'Pre-Order' {
+    const lower = (raw || '').toLowerCase();
+    if (lower.includes('low') || lower.includes('limited') || lower.includes('few')) return 'Low Stock';
+    if (lower.includes('pre') || lower.includes('order') || lower.includes('coming')) return 'Pre-Order';
+    return 'In Stock';
+  }
+
+  function parseMonetaryCell(
+    raw: string,
+    hint: 'auto' | 'NGN' | 'USD',
+  ): { amount: number; currency: 'NGN' | 'USD' } | null {
+    const clean = raw.replace(/\s+/g, ' ').trim();
+    if (!clean) return null;
+
+    const isNgnSymbol = /₦|ngn|naira|\bn\s*\d/i.test(clean);
+    const isUsdSymbol = /\$|usd/i.test(clean);
+
+    // Match 1.25m or 850k shorthand or standard 1,250,000 / 999.50
+    const match = clean.match(/(\d{1,3}(?:,\d{3})+|\d+(?:\.\d{1,2})?)\s*([km])?\b/i);
+    if (!match) return null;
+
+    let amount = Number(match[1].replace(/,/g, ''));
+    if (!Number.isFinite(amount) || amount <= 0) return null;
+
+    const suffix = (match[2] || '').toLowerCase();
+    if (suffix === 'k') amount *= 1000;
+    if (suffix === 'm') amount *= 1000000;
+
+    let currency: 'NGN' | 'USD';
+    if (isNgnSymbol) {
+      currency = 'NGN';
+    } else if (isUsdSymbol) {
+      currency = 'USD';
+    } else if (hint === 'NGN' || hint === 'USD') {
+      currency = hint;
+    } else {
+      // Heuristic: gadgets >= 25,000 without currency symbol are almost certainly NGN
+      currency = amount >= 25000 ? 'NGN' : 'USD';
+    }
+
+    return { amount, currency };
+  }
+
+  function isLikelyHeaderRow(cells: string[]): boolean {
+    const joined = cells.join(' ').toLowerCase();
+    let score = 0;
+    if (/\b(model|device|item|product|gadget|name)\b/.test(joined)) score++;
+    if (/\b(price|amount|cost|ngn|usd|rate)\b/.test(joined)) score++;
+    if (/\b(spec|specs|storage|ram|capacity|memory)\b/.test(joined)) score++;
+    if (/\b(condition|grade|status|availability|stock|category)\b/.test(joined)) score++;
+    return score >= 2;
+  }
+
+  function detectColumns(header: string[]) {
+    const cols: Record<string, number> = {};
+    header.forEach((cell, idx) => {
+      const h = cell.toLowerCase();
+      if (cols.category === undefined && /\b(cat|category|type|brand)\b/.test(h)) cols.category = idx;
+      else if (cols.model === undefined && /\b(model|device|item|product|gadget|name|title)\b/.test(h))
+        cols.model = idx;
+      else if (cols.spec === undefined && /\b(spec|specs|storage|ram|size|memory|config|detail)\b/.test(h))
+        cols.spec = idx;
+      else if (cols.condition === undefined && /\b(cond|condition|grade|state)\b/.test(h))
+        cols.condition = idx;
+      else if (cols.availability === undefined && /\b(avail|availability|status|stock|qty)\b/.test(h))
+        cols.availability = idx;
+      else if (cols.priceNgn === undefined && /(₦|ngn|naira)/.test(h) && /(price|cost|amount|ngn|₦)/.test(h))
+        cols.priceNgn = idx;
+      else if (cols.priceUsd === undefined && /(\$|usd)/.test(h) && /(price|cost|amount|usd|\$)/.test(h))
+        cols.priceUsd = idx;
+      else if (cols.price === undefined && /\b(price|amount|cost|rate)\b/.test(h)) cols.price = idx;
+    });
+    return cols;
+  }
+
+  function toParsedRow(
+    partial: {
+      category?: string;
+      model: string;
+      spec?: string;
+      condition?: string;
+      availability?: string;
+      priceText: string;
+    },
+    hint: 'auto' | 'NGN' | 'USD',
+  ): ParsedPriceRow | null {
+    const model = partial.model.trim().slice(0, 100);
+    if (model.length < 2 || /^[-=_\s|]+$/.test(model)) return null;
+    const money = parseMonetaryCell(partial.priceText, hint);
+    if (!money) return null;
+
+    const priceUsd =
+      money.currency === 'NGN'
+        ? Math.max(1, Math.round(money.amount / USD_TO_NGN_RATE))
+        : Math.max(1, Math.round(money.amount));
+
+    // Reject absurd rows like pure serial numbers or years (e.g., 2026) when there's no symbol
+    if (money.currency === 'USD' && priceUsd < 5) return null;
+
+    const spec = (partial.spec || '').trim().slice(0, 80) || 'Standard';
+    const condition = (partial.condition || '').trim().slice(0, 50) || 'Mint Open-Box';
+
+    return {
+      category: inferPriceCategory(model, spec, partial.category),
+      model,
+      spec,
+      condition,
+      priceUsd,
+      originalPrice: money.amount,
+      originalCurrency: money.currency,
+      availability: normalizeAvailability(partial.availability),
+    };
+  }
+
+  function parseTableMatrix(matrix: string[][], hint: 'auto' | 'NGN' | 'USD'): ParsedPriceRow[] {
+    const cleaned = matrix
+      .map((row) => row.map((c) => c.trim()))
+      .filter((row) => row.some((c) => c.length > 0));
+    if (cleaned.length === 0) return [];
+
+    let startIdx = 0;
+    let colMap: Record<string, number> = {};
+    if (isLikelyHeaderRow(cleaned[0])) {
+      colMap = detectColumns(cleaned[0]);
+      startIdx = 1;
+    }
+
+    const items: ParsedPriceRow[] = [];
+    for (let i = startIdx; i < cleaned.length; i++) {
+      const row = cleaned[i];
+      if (row.length < 2) continue;
+
+      if (colMap.model !== undefined && (colMap.price !== undefined || colMap.priceUsd !== undefined || colMap.priceNgn !== undefined)) {
+        const priceIdx =
+          hint === 'NGN' && colMap.priceNgn !== undefined
+            ? colMap.priceNgn
+            : hint === 'USD' && colMap.priceUsd !== undefined
+            ? colMap.priceUsd
+            : colMap.price ?? colMap.priceUsd ?? colMap.priceNgn;
+        if (priceIdx === undefined) continue;
+        const parsed = toParsedRow(
+          {
+            category: colMap.category !== undefined ? row[colMap.category] : undefined,
+            model: row[colMap.model] || '',
+            spec: colMap.spec !== undefined ? row[colMap.spec] : undefined,
+            condition: colMap.condition !== undefined ? row[colMap.condition] : undefined,
+            availability: colMap.availability !== undefined ? row[colMap.availability] : undefined,
+            priceText: row[priceIdx] || '',
+          },
+          hint,
+        );
+        if (parsed) items.push(parsed);
+        continue;
+      }
+
+      // Headerless table heuristic: find rightmost cell containing a monetary price
+      let priceIdx = -1;
+      for (let c = row.length - 1; c >= 1; c--) {
+        if (parseMonetaryCell(row[c], hint) && !/^(in stock|low stock|pre-?order)$/i.test(row[c])) {
+          priceIdx = c;
+          break;
+        }
+      }
+      if (priceIdx === -1) continue;
+
+      const before = row.slice(0, priceIdx).filter(Boolean);
+      const after = row.slice(priceIdx + 1).filter(Boolean);
+      if (before.length === 0) continue;
+
+      let category: string | undefined;
+      let model = before[0];
+      let spec = before[1] || '';
+      let condition = before[2] || '';
+
+      // If first cell looks purely like a category label, shift right
+      if (
+        before.length >= 2 &&
+        /^(iphones?|macbooks?|androids?|windows|laptops?|cameras?|electronics?|audio|wearables?|accessories)$/i.test(
+          before[0],
+        )
+      ) {
+        category = before[0];
+        model = before[1];
+        spec = before[2] || '';
+        condition = before[3] || '';
+      }
+
+      const parsed = toParsedRow(
+        {
+          category,
+          model,
+          spec,
+          condition,
+          availability: after[0],
+          priceText: row[priceIdx],
+        },
+        hint,
+      );
+      if (parsed) items.push(parsed);
+    }
+
+    return items;
+  }
+
+  function extractHtmlTables(html: string): string[][][] {
+    const tables: string[][][] = [];
+    const tableMatches = html.match(/<table[\s\S]*?<\/table>/gi) || [];
+    for (const tbl of tableMatches) {
+      const rows: string[][] = [];
+      const rowMatches = tbl.match(/<tr[\s\S]*?<\/tr>/gi) || [];
+      for (const tr of rowMatches) {
+        const cells = (tr.match(/<t[hd][\s\S]*?<\/t[hd]>/gi) || []).map((cell) => stripHtmlTags(cell));
+        if (cells.length > 0) rows.push(cells);
+      }
+      if (rows.length > 0) tables.push(rows);
+    }
+    return tables;
+  }
+
+  function splitCsvLine(line: string, delimiter: string): string[] {
+    const out: string[] = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          current += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === delimiter && !inQuotes) {
+        out.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    out.push(current.trim());
+    return out;
+  }
+
+  function parsePlainTextPriceList(text: string, hint: 'auto' | 'NGN' | 'USD'): ParsedPriceRow[] {
+    const lines = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0 && !/^[-+|:\s]+$/.test(l));
+    if (lines.length === 0) return [];
+
+    // Strategy 1: Markdown pipe tables or Tab-separated tables or Semicolon/CSV tables
+    const pipeLines = lines.filter((l) => l.includes('|'));
+    if (pipeLines.length >= 2) {
+      const matrix = pipeLines.map((l) =>
+        l
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((c) => c.trim()),
+      );
+      const parsed = parseTableMatrix(matrix, hint);
+      if (parsed.length > 0) return parsed;
+    }
+
+    const tabLines = lines.filter((l) => l.includes('\t'));
+    if (tabLines.length >= 1) {
+      const matrix = tabLines.map((l) => l.split('\t').map((c) => c.trim()));
+      const parsed = parseTableMatrix(matrix, hint);
+      if (parsed.length > 0) return parsed;
+    }
+
+    const semiLines = lines.filter((l) => (l.match(/;/g) || []).length >= 2);
+    if (semiLines.length >= 1) {
+      const matrix = semiLines.map((l) => splitCsvLine(l, ';'));
+      const parsed = parseTableMatrix(matrix, hint);
+      if (parsed.length > 0) return parsed;
+    }
+
+    const commaLines = lines.filter((l) => (l.match(/,/g) || []).length >= 2);
+    if (commaLines.length >= 2) {
+      const matrix = commaLines.map((l) => splitCsvLine(l, ','));
+      const parsed = parseTableMatrix(matrix, hint);
+      if (parsed.length > 0) return parsed;
+    }
+
+    // Strategy 2: Line-by-line smart extraction (e.g., "iPhone 15 Pro 256GB UK Used ₦1,250,000")
+    const items: ParsedPriceRow[] = [];
+    for (const line of lines) {
+      // Find the last price token in the line
+      const priceMatch = line.match(
+        /(?:^|[\s\-–—:|])((?:₦|ngn|naira|\$|usd)?\s*\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|(?:₦|ngn|naira|\$|usd)\s*\d+(?:\.\d{1,2})?\s*[km]?|\d+(?:\.\d{1,2})?\s*[km])\s*$/i,
+      );
+      if (!priceMatch) continue;
+      const priceText = priceMatch[1].trim();
+      const head = line
+        .slice(0, priceMatch.index)
+        .replace(/[\-–—:|]+$/, '')
+        .trim();
+      if (head.length < 3) continue;
+
+      // Extract storage/spec token & condition token if present
+      const specMatch = head.match(/\b(\d+\s?(?:GB|TB)(?:\s*\/\s*\d+\s?(?:GB|TB))?|\d+(?:\.\d+)?\s?(?:kVA|HP|W|BTU|inch|"))\b/i);
+      const condMatch = head.match(/\b(Brand New|New|Factory Sealed|Sealed|UK Used|US Used|Used|Mint Open-Box|Open-Box|Open Box|Certified Pre-Owned|Pre-Owned|Refurbished)\b/i);
+
+      const cleanedModel = head
+        .replace(condMatch ? condMatch[0] : '', '')
+        .replace(/[-–—·,|]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      const parsed = toParsedRow(
+        {
+          model: cleanedModel || head,
+          spec: specMatch?.[1] || 'Standard',
+          condition: condMatch?.[1] || 'Mint Open-Box',
+          priceText,
+        },
+        hint,
+      );
+      if (parsed) items.push(parsed);
+    }
+    return items;
+  }
+
+  app.post('/api/price-list/parse', priceListUpload.single('file'), async (req: Request, res: Response) => {
+    try {
+      const hintRaw = String(req.body?.defaultCurrency || 'auto').toUpperCase();
+      const hint: 'auto' | 'NGN' | 'USD' =
+        hintRaw === 'NGN' ? 'NGN' : hintRaw === 'USD' ? 'USD' : 'auto';
+      const warnings: string[] = [];
+      let items: ParsedPriceRow[] = [];
+      let rawTextForFallback = '';
+      let sourceKind = 'text';
+
+      const file = req.file;
+      if (file) {
+        const ext = path.extname(file.originalname || '').toLowerCase();
+        if (ext === '.docx' || file.mimetype.includes('wordprocessingml')) {
+          sourceKind = 'docx';
+          const htmlRes = await mammoth.convertToHtml({ buffer: file.buffer });
+          const htmlTables = extractHtmlTables(htmlRes.value || '');
+          for (const tbl of htmlTables) {
+            items.push(...parseTableMatrix(tbl, hint));
+          }
+          const rawRes = await mammoth.extractRawText({ buffer: file.buffer });
+          rawTextForFallback = rawRes.value || '';
+          if (items.length === 0 && rawTextForFallback.trim()) {
+            items = parsePlainTextPriceList(rawTextForFallback, hint);
+          }
+        } else if (ext === '.pdf' || file.mimetype === 'application/pdf') {
+          sourceKind = 'pdf';
+          const pdfOut = await extractPdfText(new Uint8Array(file.buffer), { mergePages: true });
+          rawTextForFallback = Array.isArray(pdfOut.text) ? pdfOut.text.join('\n') : String(pdfOut.text || '');
+          items = parsePlainTextPriceList(rawTextForFallback, hint);
+        } else if (['.csv', '.tsv', '.txt'].includes(ext) || file.mimetype.startsWith('text/')) {
+          sourceKind = ext.replace('.', '') || 'text';
+          rawTextForFallback = file.buffer.toString('utf8');
+          items = parsePlainTextPriceList(rawTextForFallback, hint);
+        } else if (ext === '.doc') {
+          res.status(400).json({
+            error: 'Legacy .doc format is not supported directly. Please save as .docx or .pdf, or paste the table.',
+          });
+          return;
+        } else {
+          res.status(400).json({
+            error: 'Upload a Word (.docx), PDF (.pdf), CSV, TSV, or TXT file.',
+          });
+          return;
+        }
+      } else {
+        const pasted = String(req.body?.rawText || '').trim();
+        if (!pasted) {
+          res.status(400).json({ error: 'Upload a document or paste a price list table.' });
+          return;
+        }
+        rawTextForFallback = pasted;
+        if (/<table[\s\S]*?<\/table>/i.test(pasted)) {
+          sourceKind = 'html_table';
+          const htmlTables = extractHtmlTables(pasted);
+          for (const tbl of htmlTables) {
+            items.push(...parseTableMatrix(tbl, hint));
+          }
+        }
+        if (items.length === 0) {
+          items = parsePlainTextPriceList(pasted, hint);
+        }
+      }
+
+      // Optional Gemini fallback if deterministic parser found 0 rows and server key is configured
+      if (items.length === 0 && rawTextForFallback.trim().length > 8 && process.env.GEMINI_API_KEY) {
+        try {
+          const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+          const aiResp = await ai.models.generateContent({
+            model: 'gemini-2.5-flash',
+            contents: `Extract every gadget/device row with a price from this merchant price list into a pure JSON array (no markdown fences). Each element must have keys: category (one of iPhones, MacBooks, Androids, Windows, Cameras, Electronics, Audio, Wearables, Accessories), model, spec, condition, availability (In Stock, Low Stock, or Pre-Order), price (number), currency (NGN or USD).\n\nSOURCE:\n${rawTextForFallback.slice(0, 12000)}`,
+          });
+          const txt = (aiResp.text || '').replace(/```json|```/gi, '').trim();
+          const parsedJson = JSON.parse(txt);
+          if (Array.isArray(parsedJson)) {
+            for (const row of parsedJson) {
+              if (!row || !row.model || !row.price) continue;
+              const curr: 'NGN' | 'USD' = String(row.currency || hint).toUpperCase() === 'NGN' ? 'NGN' : 'USD';
+              const num = Number(row.price);
+              if (!Number.isFinite(num) || num <= 0) continue;
+              items.push({
+                category: inferPriceCategory(String(row.model), String(row.spec || ''), String(row.category || '')),
+                model: String(row.model).trim().slice(0, 100),
+                spec: String(row.spec || 'Standard').trim().slice(0, 80),
+                condition: String(row.condition || 'Mint Open-Box').trim().slice(0, 50),
+                availability: normalizeAvailability(String(row.availability || 'In Stock')),
+                originalPrice: num,
+                originalCurrency: curr,
+                priceUsd: curr === 'NGN' ? Math.max(1, Math.round(num / USD_TO_NGN_RATE)) : Math.max(1, Math.round(num)),
+              });
+            }
+            if (items.length > 0) {
+              warnings.push('Used smart table extraction for unstructured layout.');
+            }
+          }
+        } catch {
+          // Deterministic empty response handled gracefully by client
+        }
+      }
+
+      const ngnCount = items.filter((i) => i.originalCurrency === 'NGN').length;
+      const currencyDetected: 'NGN' | 'USD' = ngnCount > items.length / 2 ? 'NGN' : 'USD';
+
+      res.json({
+        items: items.slice(0, 200),
+        sourceKind,
+        currencyDetected,
+        warnings,
+      });
+    } catch (err) {
+      console.error('price-list parse error:', err);
+      res.status(500).json({ error: 'Unable to parse document. Try pasting the table text directly.' });
+    }
   });
 
   function maskEmailAddress(email: string): string {
@@ -1594,6 +2164,27 @@ When recommending devices by use case, reference actual Shapes Devices in-stock 
   });
 
   if (!IS_PROD) {
+    // Prevent stale cached Vite dep chunks (which split ReactSharedInternals in iframes/Safari)
+    app.use((req: Request, res: Response, next) => {
+      if (!req.path.startsWith('/api/') && !req.path.startsWith('/media/')) {
+        delete req.headers['if-none-match'];
+        delete req.headers['if-modified-since'];
+        const origSetHeader = res.setHeader.bind(res);
+        res.setHeader = ((name: string, value: number | string | readonly string[]) => {
+          if (name.toLowerCase() === 'cache-control') {
+            return origSetHeader(name, 'no-store, no-cache, must-revalidate, proxy-revalidate');
+          }
+          if (name.toLowerCase() === 'etag') {
+            return res;
+          }
+          return origSetHeader(name, value);
+        }) as typeof res.setHeader;
+        origSetHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+        origSetHeader('Pragma', 'no-cache');
+        origSetHeader('Expires', '0');
+      }
+      next();
+    });
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },

@@ -454,7 +454,7 @@ export interface CmsMediaAsset {
 
 export interface CmsCustomerSubmission {
   id: string;
-  type: 'sell_request' | 'order' | 'lost_device';
+  type: 'sell_request' | 'order' | 'lost_device' | 'feedback';
   customerName: string;
   customerEmail?: string;
   title: string;

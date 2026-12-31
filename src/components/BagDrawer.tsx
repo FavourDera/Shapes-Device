@@ -60,8 +60,12 @@ export function BagDrawer({
       role="dialog"
       aria-modal="true"
       aria-label="Shopping bag and orders"
+      onClick={onClose}
     >
-      <div className="bg-white dark:bg-[#191918] w-full max-w-md h-full flex flex-col border-l border-[#E4E4E0] dark:border-[#2A2A27]">
+      <div
+        className="bg-white dark:bg-[#191918] w-full max-w-md h-full flex flex-col border-l border-[#E4E4E0] dark:border-[#2A2A27]"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="px-5 py-4 border-b border-[#E4E4E0] dark:border-[#2A2A27] flex items-center justify-between">
           <div>
             <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F4F4F0]">
