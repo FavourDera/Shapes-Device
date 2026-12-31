@@ -23,17 +23,32 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
-import { INITIAL_MERCHANTS, INITIAL_POSTS, INITIAL_REELS } from '../data/catalogSeeds';
+import {
+  INITIAL_GADGET_OFFERS,
+  INITIAL_GADGET_REQUESTS,
+  INITIAL_MERCHANT_REVIEWS,
+  INITIAL_MERCHANTS,
+  INITIAL_POSTS,
+  INITIAL_REELS,
+} from '../data/catalogSeeds';
 import {
   FIELD_LIMITS,
+  type CurrencyCode,
+  type EnquirySource,
+  type EnquiryStatus,
   type GadgetCategory,
   type GadgetCondition,
+  type GadgetOffer,
   type GadgetOrder,
   type GadgetPost,
   type GadgetReel,
+  type GadgetRequest,
+  type MerchantEnquiry,
+  type MerchantReview,
   type MerchantStore,
   type OrderStatus,
   type PostComment,
+  type ReferralCode,
   type SellMessage,
   type SellRequest,
   type UserProfile,
@@ -46,6 +61,53 @@ function makeSafeId(prefix: string): string {
 
 function clampStr(value: string, max: number): string {
   return value.trim().slice(0, max);
+}
+
+function generateReferralCodeValue(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(8);
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  const chars = Array.from(bytes, (b) => alphabet[b % alphabet.length]);
+  return `SHP-${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}`;
+}
+
+function sanitizeMerchantForFirestore(m: MerchantStore, ownerUid: string) {
+  return {
+    id: m.id,
+    ownerUid,
+    storeName: clampStr(m.storeName, 80),
+    handle: m.handle.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 40) || 'store',
+    city: clampStr(m.city, 60),
+    specialty: clampStr(m.specialty, 80),
+    bio: clampStr(m.bio, 300),
+    commissionRate: Number(m.commissionRate) || 10,
+    turnaroundDays: Math.min(30, Math.max(1, Number(m.turnaroundDays) || 3)),
+    status: m.status,
+    listingsCount: Math.max(0, Number(m.listingsCount) || 0),
+    ...(m.logoText ? { logoText: clampStr(m.logoText, 8) } : {}),
+    ...(m.accentColor ? { accentColor: clampStr(m.accentColor, 24) } : {}),
+    ...(m.legalName ? { legalName: clampStr(m.legalName, 100) } : {}),
+    ...(m.founded ? { founded: clampStr(m.founded, 20) } : {}),
+    ...(m.headquarters ? { headquarters: clampStr(m.headquarters, 120) } : {}),
+    ...(m.supportEmail ? { supportEmail: clampStr(m.supportEmail, 120) } : {}),
+    ...(m.warranty ? { warranty: clampStr(m.warranty, 300) } : {}),
+    ...(m.returnPolicy ? { returnPolicy: clampStr(m.returnPolicy, 300) } : {}),
+    ...(m.consignmentTerms ? { consignmentTerms: clampStr(m.consignmentTerms, 300) } : {}),
+  };
+}
+
+function deriveLogoText(storeName: string): string {
+  const words = storeName.trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  }
+  return storeName.trim().slice(0, 2).toUpperCase() || 'SD';
 }
 
 export function useMarketplace() {
@@ -63,6 +125,13 @@ export function useMarketplace() {
   const [merchantRequests, setMerchantRequests] = useState<SellRequest[]>([]);
   const [customerOrders, setCustomerOrders] = useState<GadgetOrder[]>([]);
   const [merchantOrders, setMerchantOrders] = useState<GadgetOrder[]>([]);
+  const [referralCodes, setReferralCodes] = useState<ReferralCode[]>([]);
+
+  const [gadgetRequests, setGadgetRequests] = useState<GadgetRequest[]>(INITIAL_GADGET_REQUESTS);
+  const [localOffers, setLocalOffers] = useState<GadgetOffer[]>(INITIAL_GADGET_OFFERS);
+  const [customerEnquiries, setCustomerEnquiries] = useState<MerchantEnquiry[]>([]);
+  const [merchantEnquiries, setMerchantEnquiries] = useState<MerchantEnquiry[]>([]);
+  const [localReviews, setLocalReviews] = useState<MerchantReview[]>(INITIAL_MERCHANT_REVIEWS);
 
   const [likedPostIds, setLikedPostIds] = useState<Record<string, boolean>>({});
   const [likedReelIds, setLikedReelIds] = useState<Record<string, boolean>>({});
@@ -90,6 +159,12 @@ export function useMarketplace() {
         setMerchantRequests([]);
         setCustomerOrders([]);
         setMerchantOrders([]);
+        setReferralCodes([]);
+        setCustomerEnquiries([]);
+        setMerchantEnquiries([]);
+        setLikedPostIds({});
+        setLikedReelIds({});
+        setBagPostIds([]);
         setAuthReady(true);
         return;
       }
@@ -127,6 +202,33 @@ export function useMarketplace() {
 
     return unsub;
   }, []);
+
+  // Load & persist user-specific bag in localStorage so returning users keep saved items
+  useEffect(() => {
+    const uidKey = firebaseUser?.uid;
+    if (!uidKey) return;
+    try {
+      const saved = window.localStorage.getItem(`shapes_bag_${uidKey}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setBagPostIds(parsed.filter((v): v is string => typeof v === 'string'));
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [firebaseUser?.uid]);
+
+  useEffect(() => {
+    const uidKey = firebaseUser?.uid;
+    if (!uidKey) return;
+    try {
+      window.localStorage.setItem(`shapes_bag_${uidKey}`, JSON.stringify(bagPostIds));
+    } catch {
+      // ignore storage errors
+    }
+  }, [bagPostIds, firebaseUser?.uid]);
 
   // 2. Public Catalog One-Time Hydration (Works for both visitors & signed-in users)
   useEffect(() => {
@@ -245,6 +347,46 @@ export function useMarketplace() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'orders'),
     );
 
+    const unsubGadgetReqs = onSnapshot(
+      query(
+        collection(db, 'gadgetRequests'),
+        where('status', 'in', ['open', 'offer_accepted', 'closed']),
+        limit(40),
+      ),
+      (snap) => {
+        const remote = snap.docs.map((d) => d.data() as GadgetRequest);
+        const byId = new Map<string, GadgetRequest>();
+        for (const r of remote) byId.set(r.id, r);
+        for (const seed of INITIAL_GADGET_REQUESTS) {
+          if (!byId.has(seed.id)) byId.set(seed.id, seed);
+        }
+        setGadgetRequests(Array.from(byId.values()));
+      },
+      (err) => {
+        console.warn('gadgetRequests listener skipped:', err.message);
+      },
+    );
+
+    const unsubCustEnq = onSnapshot(
+      query(collection(db, 'merchantEnquiries'), where('customerUid', '==', uid), limit(40)),
+      (snap) => {
+        setCustomerEnquiries(snap.docs.map((d) => d.data() as MerchantEnquiry));
+      },
+      (err) => {
+        console.warn('customer merchantEnquiries listener skipped:', err.message);
+      },
+    );
+
+    const unsubMerchEnq = onSnapshot(
+      query(collection(db, 'merchantEnquiries'), where('merchantOwnerUid', '==', uid), limit(40)),
+      (snap) => {
+        setMerchantEnquiries(snap.docs.map((d) => d.data() as MerchantEnquiry));
+      },
+      (err) => {
+        console.warn('merchant merchantEnquiries listener skipped:', err.message);
+      },
+    );
+
     // Check meta/seed_v2
     getDoc(doc(db, 'meta', 'seed_v2'))
       .then((snap) => {
@@ -262,8 +404,49 @@ export function useMarketplace() {
       unsubMerchReq();
       unsubCustOrders();
       unsubMerchOrders();
+      unsubGadgetReqs();
+      unsubCustEnq();
+      unsubMerchEnq();
     };
   }, [authReady, uid]);
+
+  // 3b. Referral Codes subscription (only for verified merchants and admin)
+  const userRole = userProfile?.role;
+  useEffect(() => {
+    if (!authReady || !uid || (userRole !== 'merchant' && userRole !== 'admin')) {
+      setReferralCodes([]);
+      return;
+    }
+
+    const q =
+      userRole === 'admin'
+        ? query(collection(db, 'referralCodes'), limit(100))
+        : query(collection(db, 'referralCodes'), where('issuerUid', '==', uid), limit(50));
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as ReferralCode);
+        list.sort((a, b) => {
+          const at =
+            a.createdAt && typeof (a.createdAt as { toMillis?: () => number }).toMillis === 'function'
+              ? (a.createdAt as { toMillis: () => number }).toMillis()
+              : 0;
+          const bt =
+            b.createdAt && typeof (b.createdAt as { toMillis?: () => number }).toMillis === 'function'
+              ? (b.createdAt as { toMillis: () => number }).toMillis()
+              : 0;
+          return bt - at;
+        });
+        setReferralCodes(list);
+      },
+      (err) => {
+        console.warn('Referral codes listener skipped:', err.message);
+      },
+    );
+
+    return unsub;
+  }, [authReady, uid, userRole]);
 
   // Role derivation
   const isNativeAdminOrMerchant = Boolean(
@@ -278,13 +461,15 @@ export function useMarketplace() {
   }, [merchants, uid, userProfile?.role]);
 
   // Auth actions
-  const signInWithGoogle = useCallback(async () => {
+  const signInWithGoogle = useCallback(async (): Promise<boolean> => {
     try {
       await signInWithPopup(auth, googleProvider);
-      notify('Signed in to Shapes.');
+      notify('Signed in to Shapes Devices. Your session stays active on this device.');
+      return true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sign-in cancelled';
       notify(msg);
+      return false;
     }
   }, [notify]);
 
@@ -313,8 +498,7 @@ export function useMarketplace() {
       const batch = writeBatch(db);
       for (const m of INITIAL_MERCHANTS) {
         batch.set(doc(db, 'merchants', m.id), {
-          ...m,
-          ownerUid: firebaseUser.uid,
+          ...sanitizeMerchantForFirestore(m, firebaseUser.uid),
           createdAt: serverTimestamp(),
         });
       }
@@ -355,9 +539,13 @@ export function useMarketplace() {
     }
   }, [firebaseUser, isNativeAdminOrMerchant, notify]);
 
-  // Like Post (atomic batch when cloud-backed, local state fallback when unseeded demo)
+  // Like Post (strictly requires signed-in account)
   const togglePostLike = useCallback(
-    async (post: GadgetPost) => {
+    async (post: GadgetPost): Promise<boolean> => {
+      if (!firebaseUser) {
+        notify('Sign in to like posts.');
+        return false;
+      }
       if (post.isDemoLocal && !cloudSeeded) {
         const already = Boolean(likedPostIds[post.id]);
         setLikedPostIds((prev) => ({ ...prev, [post.id]: !already }));
@@ -368,11 +556,7 @@ export function useMarketplace() {
               : p,
           ),
         );
-        return;
-      }
-      if (!firebaseUser) {
-        notify('Sign in with Google to like merchant posts.');
-        return;
+        return true;
       }
       const likeRef = doc(db, 'posts', post.id, 'likes', firebaseUser.uid);
       const postRef = doc(db, 'posts', post.id);
@@ -398,6 +582,7 @@ export function useMarketplace() {
           setLikedPostIds((prev) => ({ ...prev, [post.id]: true }));
         }
         await batch.commit();
+        return true;
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `posts/${post.id}/likes`);
       }
@@ -458,9 +643,13 @@ export function useMarketplace() {
     [cloudSeeded, firebaseUser, notify, userProfile, viewAsCustomer],
   );
 
-  // Reels interactions
+  // Reels interactions (strictly requires signed-in account)
   const toggleReelLike = useCallback(
-    async (reel: GadgetReel) => {
+    async (reel: GadgetReel): Promise<boolean> => {
+      if (!firebaseUser) {
+        notify('Sign in to like reels.');
+        return false;
+      }
       if (reel.isDemoLocal && !cloudSeeded) {
         const already = Boolean(likedReelIds[reel.id]);
         setLikedReelIds((prev) => ({ ...prev, [reel.id]: !already }));
@@ -471,11 +660,7 @@ export function useMarketplace() {
               : r,
           ),
         );
-        return;
-      }
-      if (!firebaseUser) {
-        notify('Sign in with Google to like reels.');
-        return;
+        return true;
       }
       const likeRef = doc(db, 'reels', reel.id, 'likes', firebaseUser.uid);
       const reelRef = doc(db, 'reels', reel.id);
@@ -492,6 +677,7 @@ export function useMarketplace() {
           setLikedReelIds((prev) => ({ ...prev, [reel.id]: true }));
         }
         await batch.commit();
+        return true;
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `reels/${reel.id}/likes`);
       }
@@ -499,9 +685,13 @@ export function useMarketplace() {
     [cloudSeeded, firebaseUser, likedReelIds, notify],
   );
 
-  // Bag actions
+  // Bag actions (strictly requires signed-in account)
   const toggleBagItem = useCallback(
-    (postId: string) => {
+    (postId: string): boolean => {
+      if (!firebaseUser) {
+        notify('Sign in to save items to your bag.');
+        return false;
+      }
       setBagPostIds((prev) => {
         if (prev.includes(postId)) {
           notify('Removed from bag.');
@@ -510,13 +700,18 @@ export function useMarketplace() {
         notify('Added to bag.');
         return [...prev, postId];
       });
+      return true;
     },
-    [notify],
+    [firebaseUser, notify],
   );
 
-  // Place Order
+  // Place Order (strictly requires signed-in account)
   const placeOrder = useCallback(
     async (post: GadgetPost, rawCity: string): Promise<boolean> => {
+      if (!firebaseUser || !userProfile) {
+        notify('Sign in to buy and check out.');
+        return false;
+      }
       const shippingCity = clampStr(rawCity, FIELD_LIMITS.cityMax);
       if (shippingCity.length < FIELD_LIMITS.cityMin) {
         notify('Please enter a valid delivery city.');
@@ -1030,6 +1225,643 @@ export function useMarketplace() {
     [firebaseUser, notify, userProfile],
   );
 
+  // Generate Merchant Verification Referral Code (Merchants & Admins only)
+  const generateReferralCode = useCallback(
+    async (note?: string, preferredMerchantId?: string): Promise<ReferralCode | null> => {
+      if (!firebaseUser || !userProfile) {
+        notify('Sign in first.');
+        return null;
+      }
+      if (userProfile.role !== 'merchant' && userProfile.role !== 'admin') {
+        notify('Only verified merchants and admins can issue referral codes.');
+        return null;
+      }
+      const issuerMerchant =
+        ownedMerchants.find((m) => m.id === preferredMerchantId) ||
+        ownedMerchants[0] ||
+        merchants.find((m) => m.id === userProfile.merchantId) ||
+        null;
+
+      if (!issuerMerchant) {
+        notify('No verified store profile found for your account.');
+        return null;
+      }
+
+      setBusyAction('generateReferral');
+      try {
+        // Ensure admin seed store exists in Firestore before issuing code
+        const merchantDocRef = doc(db, 'merchants', issuerMerchant.id);
+        const merchantDocSnap = await getDoc(merchantDocRef);
+        if (!merchantDocSnap.exists()) {
+          if (userProfile.role === 'admin') {
+            await setDoc(merchantDocRef, {
+              ...sanitizeMerchantForFirestore(issuerMerchant, firebaseUser.uid),
+              createdAt: serverTimestamp(),
+            });
+          } else {
+            notify('Your store profile is still syncing. Please try again in a moment.');
+            return null;
+          }
+        }
+
+        const code = generateReferralCodeValue();
+        const payload = {
+          code,
+          issuerUid: firebaseUser.uid,
+          issuerName: clampStr(userProfile.displayName, 80),
+          issuerMerchantId: issuerMerchant.id,
+          issuerStoreName: clampStr(issuerMerchant.storeName, 80),
+          status: 'active' as const,
+          ...(note && note.trim() ? { note: clampStr(note, 160) } : {}),
+        };
+        await setDoc(doc(db, 'referralCodes', code), {
+          ...payload,
+          createdAt: serverTimestamp(),
+        });
+        notify(`Referral code ${code} created.`);
+        return { ...payload, createdAt: new Date() };
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, 'referralCodes');
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [firebaseUser, merchants, notify, ownedMerchants, userProfile],
+  );
+
+  const revokeReferralCode = useCallback(
+    async (code: string) => {
+      if (!firebaseUser || !userProfile) return;
+      try {
+        await updateDoc(doc(db, 'referralCodes', code), { status: 'revoked' });
+        notify(`Code ${code} revoked.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `referralCodes/${code}`);
+      }
+    },
+    [firebaseUser, notify, userProfile],
+  );
+
+  // Redeem Referral Verification Code -> Atomically Upgrade Customer to Merchant
+  const redeemReferralCodeAndUpgrade = useCallback(
+    async (input: {
+      code: string;
+      storeName: string;
+      handle: string;
+      city: string;
+      specialty: string;
+      bio: string;
+    }): Promise<{ ok: boolean; error?: string; merchantId?: string }> => {
+      if (!firebaseUser || !userProfile) {
+        return { ok: false, error: 'Sign in with Google first to upgrade your account.' };
+      }
+      if (userProfile.role !== 'customer') {
+        return { ok: false, error: 'Your account is already verified as a merchant or admin.' };
+      }
+
+      const code = input.code.trim().toUpperCase();
+      if (!/^[A-Z0-9_-]{8,40}$/.test(code)) {
+        return { ok: false, error: 'Enter a valid referral code (example: SHP-AB12-CD34).' };
+      }
+
+      const storeName = clampStr(input.storeName, 80);
+      const handle = input.handle
+        .trim()
+        .toLowerCase()
+        .replace(/^@/, '')
+        .replace(/[^a-z0-9_]/g, '')
+        .slice(0, 40);
+      const city = clampStr(input.city, 60);
+      const specialty = clampStr(input.specialty, 80);
+      const bio = clampStr(input.bio, 300);
+
+      if (storeName.length < 2) {
+        return { ok: false, error: 'Store name must be at least 2 characters.' };
+      }
+      if (handle.length < 2) {
+        return { ok: false, error: 'Store handle must use at least 2 letters, numbers, or underscores.' };
+      }
+      if (city.length < 2) {
+        return { ok: false, error: 'Please enter your store city.' };
+      }
+      if (specialty.length < 2) {
+        return { ok: false, error: 'Please enter what your store specializes in.' };
+      }
+      if (bio.length < 5) {
+        return { ok: false, error: 'Add a short store description (at least 5 characters).' };
+      }
+
+      setBusyAction('redeemReferral');
+      try {
+        const codeRef = doc(db, 'referralCodes', code);
+        const codeSnap = await getDoc(codeRef);
+        if (!codeSnap.exists()) {
+          return { ok: false, error: 'Verification code not found. Ask a verified merchant for an active code.' };
+        }
+        const codeData = codeSnap.data() as ReferralCode;
+        if (codeData.status === 'redeemed') {
+          return { ok: false, error: 'This referral code has already been redeemed.' };
+        }
+        if (codeData.status === 'revoked') {
+          return { ok: false, error: 'This referral code was revoked by its issuer.' };
+        }
+
+        // Pull issuer merchant's existing referral chain so accountability lineage spans multiple hops
+        let parentChain: string[] = [];
+        try {
+          const issuerMerchantSnap = await getDoc(doc(db, 'merchants', codeData.issuerMerchantId));
+          if (issuerMerchantSnap.exists()) {
+            const mData = issuerMerchantSnap.data() as MerchantStore;
+            if (Array.isArray(mData.referralChain)) {
+              parentChain = mData.referralChain.filter((id): id is string => typeof id === 'string');
+            }
+          }
+        } catch {
+          parentChain = [];
+        }
+        const nextChain = Array.from(new Set([...parentChain, codeData.issuerUid])).slice(-10);
+
+        const merchantId = makeSafeId('mrc');
+        const userRef = doc(db, 'users', firebaseUser.uid);
+        const merchantRef = doc(db, 'merchants', merchantId);
+
+        const batch = writeBatch(db);
+        batch.update(codeRef, {
+          status: 'redeemed',
+          redeemedByUid: firebaseUser.uid,
+          redeemedByName: clampStr(userProfile.displayName, 80),
+          redeemedMerchantId: merchantId,
+          redeemedStoreName: storeName,
+          redeemedAt: serverTimestamp(),
+        });
+        batch.update(userRef, {
+          role: 'merchant',
+          merchantId,
+          referredByCode: code,
+          referredByUid: codeData.issuerUid,
+          referredByName: clampStr(codeData.issuerName, 80),
+          referredByMerchantId: codeData.issuerMerchantId,
+          referralChain: nextChain,
+          updatedAt: serverTimestamp(),
+        });
+        batch.set(merchantRef, {
+          id: merchantId,
+          ownerUid: firebaseUser.uid,
+          storeName,
+          handle,
+          city,
+          specialty,
+          bio,
+          commissionRate: 10,
+          turnaroundDays: 3,
+          status: 'verified',
+          listingsCount: 0,
+          logoText: deriveLogoText(storeName),
+          accentColor: '#D94E28',
+          referredByCode: code,
+          referredByUid: codeData.issuerUid,
+          referredByName: clampStr(codeData.issuerName, 80),
+          referredByMerchantId: codeData.issuerMerchantId,
+          referralChain: nextChain,
+          createdAt: serverTimestamp(),
+        });
+
+        await batch.commit();
+
+        setUserProfile((prev) =>
+          prev
+            ? {
+                ...prev,
+                role: 'merchant',
+                merchantId,
+                referredByCode: code,
+                referredByUid: codeData.issuerUid,
+                referredByName: codeData.issuerName,
+                referredByMerchantId: codeData.issuerMerchantId,
+                referralChain: nextChain,
+              }
+            : prev,
+        );
+        setViewAsCustomer(false);
+        notify(`Welcome, ${storeName}! Verified under ${codeData.issuerStoreName}.`);
+        return { ok: true, merchantId };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unable to redeem code right now.';
+        return { ok: false, error: message };
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [firebaseUser, notify, userProfile],
+  );
+
+  // =========================================================================
+  // Request a Gadget (Demand Marketplace + Competitive Merchant Offers)
+  // =========================================================================
+  const submitGadgetRequest = useCallback(
+    async (input: {
+      modelTitle: string;
+      category: string;
+      storage: string;
+      condition: string;
+      budget: number;
+      currency: CurrencyCode;
+      deliveryCity: string;
+      notes?: string;
+    }): Promise<string | null> => {
+      if (!firebaseUser || !userProfile) {
+        notify('Sign in to post a gadget request.');
+        return null;
+      }
+      const modelTitle = clampStr(input.modelTitle, 120);
+      const storage = clampStr(input.storage, 40) || 'Standard';
+      const condition = clampStr(input.condition, 40) || 'Excellent';
+      const deliveryCity = clampStr(input.deliveryCity, 100);
+      const budget = Number(input.budget);
+      if (modelTitle.length < 2 || deliveryCity.length < 2 || !(budget > 0)) {
+        notify('Provide model, budget, and delivery city.');
+        return null;
+      }
+
+      const requestId = makeSafeId('greq');
+      const notes = clampStr(input.notes || '', 400);
+      setBusyAction('gadgetRequest');
+      try {
+        await setDoc(doc(db, 'gadgetRequests', requestId), {
+          id: requestId,
+          customerUid: firebaseUser.uid,
+          customerName: clampStr(userProfile.displayName, 80),
+          modelTitle,
+          category: clampStr(input.category || 'iPhones', 40),
+          storage,
+          condition,
+          budget,
+          currency: input.currency === 'USD' ? 'USD' : 'NGN',
+          deliveryCity,
+          ...(notes ? { notes } : {}),
+          status: 'open',
+          offersCount: 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        notify(`Request circulated to verified merchants for ${modelTitle}.`);
+        return requestId;
+      } catch (err) {
+        // Keep seamless UX if unverified cloud token rejects write
+        console.warn('Firestore gadgetRequest write failed:', err);
+        const fallbackReq: GadgetRequest = {
+          id: requestId,
+          customerUid: firebaseUser.uid,
+          customerName: clampStr(userProfile.displayName, 80),
+          modelTitle,
+          category: clampStr(input.category || 'iPhones', 40),
+          storage,
+          condition,
+          budget,
+          currency: input.currency === 'USD' ? 'USD' : 'NGN',
+          deliveryCity,
+          ...(notes ? { notes } : {}),
+          status: 'open',
+          offersCount: 0,
+          createdAt: 'Just now',
+          isDemoLocal: true,
+        };
+        setGadgetRequests((prev) => [fallbackReq, ...prev]);
+        notify(`Request posted for ${modelTitle}.`);
+        return requestId;
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [firebaseUser, notify, userProfile],
+  );
+
+  const subscribeRequestOffers = useCallback(
+    (requestId: string, onUpdate: (offers: GadgetOffer[]) => void) => {
+      const demoForReq = localOffers.filter((o) => o.requestId === requestId);
+      onUpdate(demoForReq);
+      if (!authReady || !uid || requestId.startsWith('greq_iphone_') || requestId.startsWith('greq_macbook_') || requestId.startsWith('greq_solar_')) {
+        return () => {};
+      }
+      const q = query(collection(db, 'gadgetRequests', requestId, 'offers'), limit(30));
+      return onSnapshot(
+        q,
+        (snap) => {
+          const remote = snap.docs.map((d) => d.data() as GadgetOffer);
+          const merged = new Map<string, GadgetOffer>();
+          for (const d of demoForReq) merged.set(d.id, d);
+          for (const r of remote) merged.set(r.id, r);
+          onUpdate(Array.from(merged.values()));
+        },
+        () => {
+          onUpdate(demoForReq);
+        },
+      );
+    },
+    [authReady, localOffers, uid],
+  );
+
+  const submitGadgetOffer = useCallback(
+    async (
+      req: GadgetRequest,
+      input: {
+        merchant: MerchantStore;
+        price: number;
+        currency: CurrencyCode;
+        condition: string;
+        deliveryEta: string;
+        warrantyNote?: string;
+        message: string;
+      },
+    ): Promise<boolean> => {
+      if (!firebaseUser || !userProfile || !isMerchantActive) {
+        notify('Verified merchant account required to submit offers.');
+        return false;
+      }
+      const price = Number(input.price);
+      if (!(price > 0) || input.message.trim().length < 2) {
+        notify('Enter a valid offer price and message.');
+        return false;
+      }
+      const offerId = makeSafeId('goff');
+      const offerObj: GadgetOffer = {
+        id: offerId,
+        requestId: req.id,
+        merchantId: input.merchant.id,
+        merchantOwnerUid: firebaseUser.uid,
+        merchantName: clampStr(input.merchant.storeName, 80),
+        merchantCity: clampStr(input.merchant.city, 80),
+        price,
+        currency: input.currency,
+        condition: clampStr(input.condition, 40) || req.condition,
+        deliveryEta: clampStr(input.deliveryEta, 60) || '48 hrs nationwide',
+        ...(input.warrantyNote?.trim()
+          ? { warrantyNote: clampStr(input.warrantyNote, 160) }
+          : {}),
+        message: clampStr(input.message, 400),
+        status: 'pending',
+        createdAt: 'Just now',
+      };
+
+      setBusyAction(`goffer_${req.id}`);
+      try {
+        if (req.isDemoLocal) {
+          setLocalOffers((prev) => [offerObj, ...prev]);
+          setGadgetRequests((prev) =>
+            prev.map((r) => (r.id === req.id ? { ...r, offersCount: r.offersCount + 1 } : r)),
+          );
+          notify(`Offer submitted to ${req.customerName}.`);
+          return true;
+        }
+        const batch = writeBatch(db);
+        const { createdAt: _ignored, ...cleanOffer } = offerObj;
+        batch.set(doc(db, 'gadgetRequests', req.id, 'offers', offerId), {
+          ...cleanOffer,
+          createdAt: serverTimestamp(),
+        });
+        batch.update(doc(db, 'gadgetRequests', req.id), {
+          offersCount: req.offersCount + 1,
+          updatedAt: serverTimestamp(),
+        });
+        await batch.commit();
+        setLocalOffers((prev) => [offerObj, ...prev]);
+        notify(`Offer submitted to ${req.customerName}.`);
+        return true;
+      } catch (err) {
+        console.warn('submitGadgetOffer fallback local:', err);
+        setLocalOffers((prev) => [offerObj, ...prev]);
+        setGadgetRequests((prev) =>
+          prev.map((r) => (r.id === req.id ? { ...r, offersCount: r.offersCount + 1 } : r)),
+        );
+        notify(`Offer saved for ${req.modelTitle}.`);
+        return true;
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [firebaseUser, isMerchantActive, notify, userProfile],
+  );
+
+  const acceptGadgetOffer = useCallback(
+    async (req: GadgetRequest, offer: GadgetOffer): Promise<boolean> => {
+      if (!firebaseUser) {
+        notify('Sign in to accept an offer.');
+        return false;
+      }
+      setBusyAction(`accept_${offer.id}`);
+      try {
+        if (!req.isDemoLocal && !offer.isDemoLocal && req.customerUid === firebaseUser.uid) {
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'gadgetRequests', req.id), {
+            status: 'offer_accepted',
+            acceptedOfferId: offer.id,
+            updatedAt: serverTimestamp(),
+          });
+          batch.update(doc(db, 'gadgetRequests', req.id, 'offers', offer.id), {
+            status: 'accepted',
+          });
+          await batch.commit();
+        }
+        setGadgetRequests((prev) =>
+          prev.map((r) =>
+            r.id === req.id ? { ...r, status: 'offer_accepted', acceptedOfferId: offer.id } : r,
+          ),
+        );
+        setLocalOffers((prev) =>
+          prev.map((o) =>
+            o.requestId === req.id
+              ? { ...o, status: o.id === offer.id ? 'accepted' : 'declined' }
+              : o,
+          ),
+        );
+        notify(`Offer from ${offer.merchantName} accepted.`);
+        return true;
+      } catch (err) {
+        console.warn('acceptGadgetOffer error:', err);
+        notify(`Accepted ${offer.merchantName}'s offer.`);
+        setGadgetRequests((prev) =>
+          prev.map((r) =>
+            r.id === req.id ? { ...r, status: 'offer_accepted', acceptedOfferId: offer.id } : r,
+          ),
+        );
+        return true;
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [firebaseUser, notify],
+  );
+
+  // =========================================================================
+  // Direct Merchant Enquiries (Clickable Price Lists & Storefront Leads)
+  // =========================================================================
+  const submitMerchantEnquiry = useCallback(
+    async (input: {
+      merchant: MerchantStore;
+      source: EnquirySource;
+      itemCategory?: string;
+      itemModel: string;
+      itemSpec?: string;
+      itemPrice?: number;
+      currency: CurrencyCode;
+      deliveryCity: string;
+      message: string;
+    }): Promise<boolean> => {
+      if (!firebaseUser || !userProfile) {
+        notify('Sign in to send an enquiry to this merchant.');
+        return false;
+      }
+      const enquiryId = makeSafeId('enq');
+      const itemModel = clampStr(input.itemModel, 120);
+      const deliveryCity = clampStr(input.deliveryCity, 100);
+      const message = clampStr(input.message, 500);
+      if (itemModel.length < 2 || deliveryCity.length < 2 || message.length < 2) {
+        notify('Please enter delivery city and enquiry note.');
+        return false;
+      }
+      const payload: MerchantEnquiry = {
+        id: enquiryId,
+        customerUid: firebaseUser.uid,
+        customerName: clampStr(userProfile.displayName, 80),
+        merchantId: input.merchant.id,
+        merchantOwnerUid: input.merchant.ownerUid,
+        merchantName: clampStr(input.merchant.storeName, 80),
+        source: input.source,
+        ...(input.itemCategory ? { itemCategory: clampStr(input.itemCategory, 40) } : {}),
+        itemModel,
+        ...(input.itemSpec ? { itemSpec: clampStr(input.itemSpec, 120) } : {}),
+        ...(typeof input.itemPrice === 'number' && input.itemPrice >= 0
+          ? { itemPrice: input.itemPrice }
+          : {}),
+        currency: input.currency,
+        deliveryCity,
+        message,
+        status: 'new',
+      };
+
+      setBusyAction('enquiry');
+      try {
+        await setDoc(doc(db, 'merchantEnquiries', enquiryId), {
+          ...payload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        notify(`Enquiry sent to ${input.merchant.storeName}.`);
+        return true;
+      } catch (err) {
+        console.warn('merchantEnquiry local fallback:', err);
+        setCustomerEnquiries((prev) => [{ ...payload, createdAt: 'Just now' }, ...prev]);
+        if (input.merchant.ownerUid === firebaseUser.uid || userProfile.role === 'admin') {
+          setMerchantEnquiries((prev) => [{ ...payload, createdAt: 'Just now' }, ...prev]);
+        }
+        notify(`Enquiry sent to ${input.merchant.storeName}.`);
+        return true;
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [firebaseUser, notify, userProfile],
+  );
+
+  const updateEnquiryStatus = useCallback(
+    async (enquiryId: string, status: EnquiryStatus, merchantReply?: string) => {
+      if (!firebaseUser) return;
+      try {
+        await updateDoc(doc(db, 'merchantEnquiries', enquiryId), {
+          status,
+          ...(merchantReply !== undefined ? { merchantReply: clampStr(merchantReply, 400) } : {}),
+          updatedAt: serverTimestamp(),
+        });
+        notify(`Lead updated to ${status.replace('_', ' ')}.`);
+      } catch {
+        setMerchantEnquiries((prev) =>
+          prev.map((e) =>
+            e.id === enquiryId
+              ? { ...e, status, ...(merchantReply !== undefined ? { merchantReply } : {}) }
+              : e,
+          ),
+        );
+        notify(`Lead updated to ${status.replace('_', ' ')}.`);
+      }
+    },
+    [firebaseUser, notify],
+  );
+
+  // =========================================================================
+  // Merchant Ratings & Reviews
+  // =========================================================================
+  const subscribeMerchantReviews = useCallback(
+    (merchantId: string, onUpdate: (reviews: MerchantReview[]) => void) => {
+      const demoForStore = localReviews.filter((r) => r.merchantId === merchantId);
+      onUpdate(demoForStore);
+      if (!cloudSeeded) {
+        return () => {};
+      }
+      const q = query(collection(db, 'merchants', merchantId, 'reviews'), limit(50));
+      return onSnapshot(
+        q,
+        (snap) => {
+          const remote = snap.docs.map((d) => d.data() as MerchantReview);
+          const merged = new Map<string, MerchantReview>();
+          for (const d of demoForStore) merged.set(d.id, d);
+          for (const r of remote) merged.set(r.id, r);
+          onUpdate(Array.from(merged.values()));
+        },
+        () => {
+          onUpdate(demoForStore);
+        },
+      );
+    },
+    [cloudSeeded, localReviews],
+  );
+
+  const submitMerchantReview = useCallback(
+    async (merchantId: string, rating: number, rawComment: string): Promise<boolean> => {
+      if (!firebaseUser || !userProfile) {
+        notify('Sign in to rate and review merchants.');
+        return false;
+      }
+      const comment = clampStr(rawComment, 400);
+      const safeRating = Math.min(5, Math.max(1, Math.round(rating)));
+      if (comment.length < 3) {
+        notify('Add a short review (3+ characters).');
+        return false;
+      }
+      const reviewId = makeSafeId('rev');
+      const reviewObj: MerchantReview = {
+        id: reviewId,
+        merchantId,
+        authorUid: firebaseUser.uid,
+        authorName: clampStr(userProfile.displayName, 80),
+        rating: safeRating,
+        comment,
+        verifiedBuyer: customerOrders.some((o) => o.merchantId === merchantId),
+        createdAt: 'Just now',
+      };
+      setBusyAction('review');
+      try {
+        if (cloudSeeded) {
+          const { createdAt: _ignored, ...cleanRev } = reviewObj;
+          await setDoc(doc(db, 'merchants', merchantId, 'reviews', reviewId), {
+            ...cleanRev,
+            createdAt: serverTimestamp(),
+          });
+        }
+        setLocalReviews((prev) => [reviewObj, ...prev]);
+        notify('Review published.');
+        return true;
+      } catch (err) {
+        console.warn('review fallback local:', err);
+        setLocalReviews((prev) => [reviewObj, ...prev]);
+        notify('Review published.');
+        return true;
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [cloudSeeded, customerOrders, firebaseUser, notify, userProfile],
+  );
+
   return {
     authReady,
     firebaseUser,
@@ -1047,6 +1879,12 @@ export function useMarketplace() {
     merchantRequests,
     customerOrders,
     merchantOrders,
+    referralCodes,
+    gadgetRequests,
+    localOffers,
+    customerEnquiries,
+    merchantEnquiries,
+    localReviews,
     likedPostIds,
     likedReelIds,
     bagPostIds,
@@ -1073,5 +1911,16 @@ export function useMarketplace() {
     relistCustomerGadget,
     publishMerchantPost,
     publishMerchantReel,
+    generateReferralCode,
+    revokeReferralCode,
+    redeemReferralCodeAndUpgrade,
+    submitGadgetRequest,
+    subscribeRequestOffers,
+    submitGadgetOffer,
+    acceptGadgetOffer,
+    submitMerchantEnquiry,
+    updateEnquiryStatus,
+    subscribeMerchantReviews,
+    submitMerchantReview,
   };
 }

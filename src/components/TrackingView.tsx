@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Lock, Mail, Phone, Search, ShieldAlert, Smartphone } from 'lucide-react';
+import { Check, Lock, Mail, Phone, Search, Smartphone } from 'lucide-react';
 import type { LostDeviceReport } from '../types/marketplace';
 
 interface TrackingViewProps {
@@ -90,19 +90,9 @@ export function TrackingView({ defaultCity = '', onNotify }: TrackingViewProps) 
     <div className="space-y-8">
       {/* Header + Case Lookup */}
       <div className="border-b border-[#E4E4E0] dark:border-[#2A2A27] pb-5 flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2 text-xs font-medium text-[#D94E28]">
-            <ShieldAlert className="w-4 h-4" />
-            <span>Shapes Devices Lost Device Tracking &amp; Trade-In Watch</span>
-          </div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#141413] dark:text-[#F4F4F0]">
-            Lost Device Tracking
-          </h1>
-          <p className="text-sm text-[#686763] dark:text-[#A1A19B] max-w-2xl">
-            Register your missing phone, MacBook, or camera with its signed-in Apple ID or Gmail
-            account, IMEI, and SIM number to trigger cross-hub trade-in blocking and recovery steps.
-          </p>
-        </div>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#141413] dark:text-[#F4F4F0]">
+          Lost Device Tracking
+        </h1>
 
         <form onSubmit={handleLookup} className="flex items-center gap-2 w-full sm:w-auto">
           <div className="relative flex-1 sm:w-56">
@@ -141,14 +131,9 @@ export function TrackingView({ defaultCity = '', onNotify }: TrackingViewProps) 
           onSubmit={handleRegisterLostDevice}
           className="lg:col-span-7 bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-5 sm:p-6 space-y-4"
         >
-          <div className="space-y-1">
-            <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F4F4F0]">
-              Submit Lost Device Details
-            </h2>
-            <p className="text-xs text-[#686763] dark:text-[#A1A19B]">
-              Sensitive identifiers are masked automatically in public lookup cards.
-            </p>
-          </div>
+          <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F4F4F0]">
+            Register Missing Device
+          </h2>
 
           {submitError && (
             <div
@@ -310,18 +295,7 @@ export function TrackingView({ defaultCity = '', onNotify }: TrackingViewProps) 
                 </p>
               </div>
             </div>
-          ) : (
-            <div className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-5 space-y-2">
-              <h3 className="font-display text-base font-semibold text-[#141413] dark:text-[#F4F4F0]">
-                How Shapes Tracking Protects Your Device
-              </h3>
-              <p className="text-xs text-[#686763] dark:text-[#A1A19B] leading-relaxed">
-                Submitting your signed-in Apple ID or Gmail, IMEI, and phone number generates a
-                unique <span className="font-mono">SHP-LOST</span> case ID and flags the device across
-                Shapes Devices workshops in Lagos, Zurich, New York, Tokyo, and London.
-              </p>
-            </div>
-          )}
+          ) : null}
 
           <div className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-5 space-y-3">
             <h3 className="font-display text-sm font-semibold text-[#141413] dark:text-[#F4F4F0]">

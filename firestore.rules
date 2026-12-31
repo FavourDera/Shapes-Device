@@ -14,6 +14,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidReferralCodeId(code) {
+      return code is string && code.size() >= 8 && code.size() <= 40 && code.matches('^[A-Z0-9_\\-]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -37,6 +41,12 @@ service cloud.firestore {
       );
     }
 
+    function isMerchantUser() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['merchant', 'admin'];
+    }
+
     function isValidCategory(cat) {
       return cat in ['Audio', 'Cameras', 'Keyboards', 'Wearables', 'Handhelds', 'Accessories'];
     }
@@ -53,12 +63,18 @@ service cloud.firestore {
         get(/databases/$(database)/documents/merchants/$(merchantId)).data.status == 'verified';
     }
 
+    function isValidReferralChain(chain) {
+      return chain is list &&
+        chain.size() <= 10 &&
+        (chain.size() == 0 || (chain[0] is string && chain[0].size() >= 1 && chain[0].size() <= 128));
+    }
+
     // =========================================================================
     // Entity Validation Blueprints (Anti-Update-Gap)
     // =========================================================================
     function isValidUser(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'role', 'merchantId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'role', 'merchantId', 'referredByCode', 'referredByUid', 'referredByName', 'referredByMerchantId', 'referralChain', 'createdAt', 'updatedAt']) &&
         data.uid is string && data.uid == userId && isValidId(data.uid) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
@@ -66,12 +82,17 @@ service cloud.firestore {
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
-        (!('merchantId' in data) || (data.merchantId is string && data.merchantId.size() <= 128));
+        (!('merchantId' in data) || (data.merchantId is string && data.merchantId.size() <= 128)) &&
+        (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 40)) &&
+        (!('referredByUid' in data) || (data.referredByUid is string && data.referredByUid.size() <= 128)) &&
+        (!('referredByName' in data) || (data.referredByName is string && data.referredByName.size() <= 80)) &&
+        (!('referredByMerchantId' in data) || (data.referredByMerchantId is string && data.referredByMerchantId.size() <= 128)) &&
+        (!('referralChain' in data) || isValidReferralChain(data.referralChain));
     }
 
     function isValidMerchant(data, merchantId) {
       return data.keys().hasAll(['id', 'ownerUid', 'storeName', 'handle', 'city', 'specialty', 'bio', 'commissionRate', 'turnaroundDays', 'status', 'listingsCount', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'ownerUid', 'storeName', 'handle', 'city', 'specialty', 'bio', 'commissionRate', 'turnaroundDays', 'status', 'listingsCount', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'ownerUid', 'storeName', 'handle', 'city', 'specialty', 'bio', 'commissionRate', 'turnaroundDays', 'status', 'listingsCount', 'logoText', 'accentColor', 'legalName', 'founded', 'headquarters', 'supportEmail', 'warranty', 'returnPolicy', 'consignmentTerms', 'referredByCode', 'referredByUid', 'referredByName', 'referredByMerchantId', 'referralChain', 'createdAt']) &&
         data.id is string && data.id == merchantId && isValidId(data.id) &&
         data.ownerUid is string && isValidId(data.ownerUid) &&
         data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 80 &&
@@ -83,6 +104,38 @@ service cloud.firestore {
         data.turnaroundDays is number && data.turnaroundDays >= 1 && data.turnaroundDays <= 30 &&
         data.status in ['verified', 'suspended'] &&
         data.listingsCount is number && data.listingsCount >= 0 &&
+        (!('logoText' in data) || (data.logoText is string && data.logoText.size() <= 8)) &&
+        (!('accentColor' in data) || (data.accentColor is string && data.accentColor.size() <= 24)) &&
+        (!('legalName' in data) || (data.legalName is string && data.legalName.size() <= 100)) &&
+        (!('founded' in data) || (data.founded is string && data.founded.size() <= 20)) &&
+        (!('headquarters' in data) || (data.headquarters is string && data.headquarters.size() <= 120)) &&
+        (!('supportEmail' in data) || (data.supportEmail is string && data.supportEmail.size() <= 120)) &&
+        (!('warranty' in data) || (data.warranty is string && data.warranty.size() <= 300)) &&
+        (!('returnPolicy' in data) || (data.returnPolicy is string && data.returnPolicy.size() <= 300)) &&
+        (!('consignmentTerms' in data) || (data.consignmentTerms is string && data.consignmentTerms.size() <= 300)) &&
+        (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 40)) &&
+        (!('referredByUid' in data) || (data.referredByUid is string && data.referredByUid.size() <= 128)) &&
+        (!('referredByName' in data) || (data.referredByName is string && data.referredByName.size() <= 80)) &&
+        (!('referredByMerchantId' in data) || (data.referredByMerchantId is string && data.referredByMerchantId.size() <= 128)) &&
+        (!('referralChain' in data) || isValidReferralChain(data.referralChain)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReferralCode(data, codeId) {
+      return data.keys().hasAll(['code', 'issuerUid', 'issuerName', 'issuerMerchantId', 'issuerStoreName', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['code', 'issuerUid', 'issuerName', 'issuerMerchantId', 'issuerStoreName', 'status', 'note', 'redeemedByUid', 'redeemedByName', 'redeemedMerchantId', 'redeemedStoreName', 'redeemedAt', 'createdAt']) &&
+        data.code is string && data.code == codeId && isValidReferralCodeId(data.code) &&
+        data.issuerUid is string && isValidId(data.issuerUid) &&
+        data.issuerName is string && data.issuerName.size() >= 1 && data.issuerName.size() <= 80 &&
+        data.issuerMerchantId is string && isValidId(data.issuerMerchantId) &&
+        data.issuerStoreName is string && data.issuerStoreName.size() >= 2 && data.issuerStoreName.size() <= 80 &&
+        data.status in ['active', 'redeemed', 'revoked'] &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 160)) &&
+        (!('redeemedByUid' in data) || (data.redeemedByUid is string && isValidId(data.redeemedByUid))) &&
+        (!('redeemedByName' in data) || (data.redeemedByName is string && data.redeemedByName.size() <= 80)) &&
+        (!('redeemedMerchantId' in data) || (data.redeemedMerchantId is string && isValidId(data.redeemedMerchantId))) &&
+        (!('redeemedStoreName' in data) || (data.redeemedStoreName is string && data.redeemedStoreName.size() <= 80)) &&
+        (!('redeemedAt' in data) || data.redeemedAt is timestamp) &&
         data.createdAt is timestamp;
     }
 
@@ -248,8 +301,84 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidGadgetRequest(data, requestId) {
+      return data.keys().hasAll(['id', 'customerUid', 'customerName', 'modelTitle', 'category', 'storage', 'condition', 'budget', 'currency', 'deliveryCity', 'status', 'offersCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'customerUid', 'customerName', 'modelTitle', 'category', 'storage', 'condition', 'budget', 'currency', 'deliveryCity', 'notes', 'status', 'acceptedOfferId', 'offersCount', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id == requestId && isValidId(data.id) &&
+        data.customerUid is string && isValidId(data.customerUid) &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.modelTitle is string && data.modelTitle.size() >= 2 && data.modelTitle.size() <= 120 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 40 &&
+        data.storage is string && data.storage.size() >= 1 && data.storage.size() <= 40 &&
+        data.condition is string && data.condition.size() >= 2 && data.condition.size() <= 40 &&
+        data.budget is number && data.budget > 0 && data.budget <= 500000000 &&
+        data.currency in ['NGN', 'USD'] &&
+        data.deliveryCity is string && data.deliveryCity.size() >= 2 && data.deliveryCity.size() <= 100 &&
+        data.status in ['open', 'offer_accepted', 'closed'] &&
+        data.offersCount is number && data.offersCount >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+        (!('acceptedOfferId' in data) || (data.acceptedOfferId is string && data.acceptedOfferId.size() <= 128));
+    }
+
+    function isValidGadgetOffer(data, offerId, requestId) {
+      return data.keys().hasAll(['id', 'requestId', 'merchantId', 'merchantOwnerUid', 'merchantName', 'merchantCity', 'price', 'currency', 'condition', 'deliveryEta', 'message', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'requestId', 'merchantId', 'merchantOwnerUid', 'merchantName', 'merchantCity', 'price', 'currency', 'condition', 'deliveryEta', 'warrantyNote', 'message', 'status', 'createdAt']) &&
+        data.id is string && data.id == offerId && isValidId(data.id) &&
+        data.requestId is string && data.requestId == requestId && isValidId(data.requestId) &&
+        data.merchantId is string && isValidId(data.merchantId) &&
+        data.merchantOwnerUid is string && isValidId(data.merchantOwnerUid) &&
+        data.merchantName is string && data.merchantName.size() >= 2 && data.merchantName.size() <= 80 &&
+        data.merchantCity is string && data.merchantCity.size() >= 2 && data.merchantCity.size() <= 80 &&
+        data.price is number && data.price > 0 && data.price <= 500000000 &&
+        data.currency in ['NGN', 'USD'] &&
+        data.condition is string && data.condition.size() >= 2 && data.condition.size() <= 40 &&
+        data.deliveryEta is string && data.deliveryEta.size() >= 2 && data.deliveryEta.size() <= 60 &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 400 &&
+        data.status in ['pending', 'accepted', 'declined'] &&
+        data.createdAt is timestamp &&
+        (!('warrantyNote' in data) || (data.warrantyNote is string && data.warrantyNote.size() <= 160));
+    }
+
+    function isValidMerchantEnquiry(data, enquiryId) {
+      return data.keys().hasAll(['id', 'customerUid', 'customerName', 'merchantId', 'merchantOwnerUid', 'merchantName', 'source', 'itemModel', 'currency', 'deliveryCity', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'customerUid', 'customerName', 'merchantId', 'merchantOwnerUid', 'merchantName', 'source', 'itemCategory', 'itemModel', 'itemSpec', 'itemPrice', 'currency', 'deliveryCity', 'message', 'status', 'merchantReply', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id == enquiryId && isValidId(data.id) &&
+        data.customerUid is string && isValidId(data.customerUid) &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.merchantId is string && isValidId(data.merchantId) &&
+        data.merchantOwnerUid is string && isValidId(data.merchantOwnerUid) &&
+        data.merchantName is string && data.merchantName.size() >= 2 && data.merchantName.size() <= 80 &&
+        data.source in ['price_list', 'storefront', 'product'] &&
+        data.itemModel is string && data.itemModel.size() >= 2 && data.itemModel.size() <= 120 &&
+        data.currency in ['NGN', 'USD'] &&
+        data.deliveryCity is string && data.deliveryCity.size() >= 2 && data.deliveryCity.size() <= 100 &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 500 &&
+        data.status in ['new', 'contacted', 'offer_sent', 'won', 'closed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('itemCategory' in data) || (data.itemCategory is string && data.itemCategory.size() <= 40)) &&
+        (!('itemSpec' in data) || (data.itemSpec is string && data.itemSpec.size() <= 120)) &&
+        (!('itemPrice' in data) || (data.itemPrice is number && data.itemPrice >= 0 && data.itemPrice <= 500000000)) &&
+        (!('merchantReply' in data) || (data.merchantReply is string && data.merchantReply.size() <= 400));
+    }
+
+    function isValidMerchantReview(data, reviewId, merchantId) {
+      return data.keys().hasAll(['id', 'merchantId', 'authorUid', 'authorName', 'rating', 'comment', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'merchantId', 'authorUid', 'authorName', 'rating', 'comment', 'verifiedBuyer', 'createdAt']) &&
+        data.id is string && data.id == reviewId && isValidId(data.id) &&
+        data.merchantId is string && data.merchantId == merchantId && isValidId(data.merchantId) &&
+        data.authorUid is string && data.authorUid == request.auth.uid && isValidId(data.authorUid) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+        data.comment is string && data.comment.size() >= 3 && data.comment.size() <= 400 &&
+        data.createdAt is timestamp &&
+        (!('verifiedBuyer' in data) || data.verifiedBuyer is bool);
+    }
+
     // =========================================================================
-    // Users (PII Isolated: Owner & Admin Only)
+    // Users (PII Isolated: Owner & Admin Only; Referral-Gated Merchant Upgrade)
     // =========================================================================
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
@@ -275,6 +404,21 @@ service cloud.firestore {
             request.auth.uid == userId &&
             incoming().role == existing().role &&
             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid == userId &&
+            existing().role == 'customer' &&
+            incoming().role == 'merchant' &&
+            'merchantId' in incoming() && isValidId(incoming().merchantId) &&
+            'referredByCode' in incoming() && isValidReferralCodeId(incoming().referredByCode) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'merchantId', 'referredByCode', 'referredByUid', 'referredByName', 'referredByMerchantId', 'referralChain', 'updatedAt']) &&
+            exists(/databases/$(database)/documents/referralCodes/$(incoming().referredByCode)) &&
+            get(/databases/$(database)/documents/referralCodes/$(incoming().referredByCode)).data.status == 'active' &&
+            get(/databases/$(database)/documents/referralCodes/$(incoming().referredByCode)).data.issuerUid == incoming().referredByUid &&
+            get(/databases/$(database)/documents/referralCodes/$(incoming().referredByCode)).data.issuerMerchantId == incoming().referredByMerchantId &&
+            getAfter(/databases/$(database)/documents/referralCodes/$(incoming().referredByCode)).data.status == 'redeemed' &&
+            getAfter(/databases/$(database)/documents/referralCodes/$(incoming().referredByCode)).data.redeemedByUid == userId &&
+            getAfter(/databases/$(database)/documents/referralCodes/$(incoming().referredByCode)).data.redeemedMerchantId == incoming().merchantId
           )
         );
 
@@ -282,16 +426,32 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // Merchants (Public Store Directory — No PII)
+    // Merchants (Public Store Directory — No PII; Referral-Gated Self-Creation)
     // =========================================================================
     match /merchants/{merchantId} {
       allow get: if isValidId(merchantId) && (resource == null || existing().status == 'verified' || isAdmin());
       allow list: if resource.data.status == 'verified' || isAdmin();
 
-      allow create: if isAdmin() &&
+      allow create: if isVerifiedUser() &&
         isValidId(merchantId) &&
         isValidMerchant(incoming(), merchantId) &&
-        incoming().createdAt == request.time;
+        incoming().createdAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().ownerUid == request.auth.uid &&
+            incoming().status == 'verified' &&
+            incoming().listingsCount == 0 &&
+            'referredByCode' in incoming() && isValidReferralCodeId(incoming().referredByCode) &&
+            exists(/databases/$(database)/documents/referralCodes/$(incoming().referredByCode)) &&
+            get(/databases/$(database)/documents/referralCodes/$(incoming().referredByCode)).data.status == 'active' &&
+            get(/databases/$(database)/documents/referralCodes/$(incoming().referredByCode)).data.issuerUid == incoming().referredByUid &&
+            get(/databases/$(database)/documents/referralCodes/$(incoming().referredByCode)).data.issuerMerchantId == incoming().referredByMerchantId &&
+            getAfter(/databases/$(database)/documents/referralCodes/$(incoming().referredByCode)).data.status == 'redeemed' &&
+            getAfter(/databases/$(database)/documents/referralCodes/$(incoming().referredByCode)).data.redeemedByUid == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/referralCodes/$(incoming().referredByCode)).data.redeemedMerchantId == merchantId
+          )
+        );
 
       allow update: if isVerifiedUser() &&
         isValidId(merchantId) &&
@@ -303,11 +463,75 @@ service cloud.firestore {
           isAdmin() ||
           (
             existing().ownerUid == request.auth.uid &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['storeName', 'city', 'specialty', 'bio', 'commissionRate', 'turnaroundDays', 'listingsCount'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['storeName', 'city', 'specialty', 'bio', 'commissionRate', 'turnaroundDays', 'listingsCount', 'logoText', 'accentColor', 'supportEmail', 'warranty', 'returnPolicy', 'consignmentTerms'])
           )
         );
 
       allow delete: if isAdmin() && isValidId(merchantId);
+
+      match /reviews/{reviewId} {
+        allow get: if isValidId(merchantId) && isValidId(reviewId) && exists(/databases/$(database)/documents/merchants/$(merchantId));
+        allow list: if resource.data.merchantId == merchantId;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(merchantId) &&
+          isValidId(reviewId) &&
+          exists(/databases/$(database)/documents/merchants/$(merchantId)) &&
+          isValidMerchantReview(incoming(), reviewId, merchantId) &&
+          incoming().createdAt == request.time;
+
+        allow delete: if isVerifiedUser() && isValidId(merchantId) && isValidId(reviewId) && (existing().authorUid == request.auth.uid || isAdmin());
+      }
+    }
+
+    // =========================================================================
+    // Referral Codes (Accountability Network — Merchant/Admin Issued)
+    // =========================================================================
+    match /referralCodes/{codeId} {
+      // Exact code lookup for signed-in users attempting redemption; no broad listing for customers.
+      allow get: if isSignedIn() && isValidReferralCodeId(codeId);
+      allow list: if isSignedIn() && (resource.data.issuerUid == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidReferralCodeId(codeId) &&
+        isValidReferralCode(incoming(), codeId) &&
+        incoming().issuerUid == request.auth.uid &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        !('redeemedByUid' in incoming()) &&
+        !('redeemedMerchantId' in incoming()) &&
+        (isAdmin() || (isMerchantUser() && isVerifiedMerchantOwner(incoming().issuerMerchantId)));
+
+      allow update: if isVerifiedUser() &&
+        isValidReferralCodeId(codeId) &&
+        isValidReferralCode(incoming(), codeId) &&
+        incoming().code == existing().code &&
+        incoming().issuerUid == existing().issuerUid &&
+        incoming().issuerMerchantId == existing().issuerMerchantId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (
+            (existing().issuerUid == request.auth.uid || isAdmin()) &&
+            existing().status == 'active' &&
+            incoming().status == 'revoked' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+          ) ||
+          (
+            existing().status == 'active' &&
+            incoming().status == 'redeemed' &&
+            incoming().redeemedByUid == request.auth.uid &&
+            incoming().redeemedAt == request.time &&
+            'redeemedMerchantId' in incoming() && isValidId(incoming().redeemedMerchantId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'redeemedByUid', 'redeemedByName', 'redeemedMerchantId', 'redeemedStoreName', 'redeemedAt']) &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'merchant' &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.referredByCode == codeId &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.merchantId == incoming().redeemedMerchantId &&
+            getAfter(/databases/$(database)/documents/merchants/$(incoming().redeemedMerchantId)).data.ownerUid == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/merchants/$(incoming().redeemedMerchantId)).data.referredByCode == codeId
+          )
+        );
+
+      allow delete: if isAdmin() && isValidReferralCodeId(codeId);
     }
 
     // =========================================================================
@@ -627,6 +851,142 @@ service cloud.firestore {
         );
 
       allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // =========================================================================
+    // Request a Gadget (Demand-Generation Requests & Competitive Merchant Offers)
+    // =========================================================================
+    match /gadgetRequests/{requestId} {
+      allow get: if isValidId(requestId) && (resource == null || existing().status in ['open', 'offer_accepted', 'closed'] || isAdmin());
+      allow list: if resource.data.status in ['open', 'offer_accepted', 'closed'] || isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        isValidGadgetRequest(incoming(), requestId) &&
+        incoming().customerUid == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().offersCount == 0 &&
+        !('acceptedOfferId' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        isValidGadgetRequest(incoming(), requestId) &&
+        incoming().id == existing().id &&
+        incoming().customerUid == existing().customerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().customerUid == request.auth.uid &&
+            incoming().status in ['open', 'offer_accepted', 'closed'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedOfferId', 'updatedAt'])
+          ) ||
+          (
+            isMerchantUser() &&
+            existing().status == 'open' &&
+            incoming().offersCount == existing().offersCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['offersCount', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(requestId);
+
+      match /offers/{offerId} {
+        allow get: if isSignedIn() && isValidId(requestId) && isValidId(offerId) && (
+          existing().merchantOwnerUid == request.auth.uid ||
+          get(/databases/$(database)/documents/gadgetRequests/$(requestId)).data.customerUid == request.auth.uid ||
+          isAdmin()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.merchantOwnerUid == request.auth.uid ||
+          get(/databases/$(database)/documents/gadgetRequests/$(requestId)).data.customerUid == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(requestId) &&
+          isValidId(offerId) &&
+          exists(/databases/$(database)/documents/gadgetRequests/$(requestId)) &&
+          get(/databases/$(database)/documents/gadgetRequests/$(requestId)).data.status == 'open' &&
+          isValidGadgetOffer(incoming(), offerId, requestId) &&
+          incoming().merchantOwnerUid == request.auth.uid &&
+          incoming().status == 'pending' &&
+          incoming().createdAt == request.time &&
+          (isVerifiedMerchantOwner(incoming().merchantId) || isAdmin());
+
+        allow update: if isVerifiedUser() &&
+          isValidId(requestId) &&
+          isValidId(offerId) &&
+          isValidGadgetOffer(incoming(), offerId, requestId) &&
+          incoming().id == existing().id &&
+          incoming().requestId == existing().requestId &&
+          incoming().merchantId == existing().merchantId &&
+          incoming().merchantOwnerUid == existing().merchantOwnerUid &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            isAdmin() ||
+            (
+              get(/databases/$(database)/documents/gadgetRequests/$(requestId)).data.customerUid == request.auth.uid &&
+              incoming().status in ['accepted', 'declined'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+            )
+          );
+
+        allow delete: if isAdmin() && isValidId(requestId) && isValidId(offerId);
+      }
+    }
+
+    // =========================================================================
+    // Merchant Enquiries (Direct Leads from Clickable Price Lists & Storefronts)
+    // =========================================================================
+    match /merchantEnquiries/{enquiryId} {
+      allow get: if isSignedIn() && isValidId(enquiryId) && (
+        existing().customerUid == request.auth.uid ||
+        existing().merchantOwnerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.customerUid == request.auth.uid ||
+        resource.data.merchantOwnerUid == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(enquiryId) &&
+        isValidMerchantEnquiry(incoming(), enquiryId) &&
+        incoming().customerUid == request.auth.uid &&
+        incoming().status == 'new' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/merchants/$(incoming().merchantId)) &&
+        get(/databases/$(database)/documents/merchants/$(incoming().merchantId)).data.ownerUid == incoming().merchantOwnerUid;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(enquiryId) &&
+        isValidMerchantEnquiry(incoming(), enquiryId) &&
+        incoming().id == existing().id &&
+        incoming().customerUid == existing().customerUid &&
+        incoming().merchantId == existing().merchantId &&
+        incoming().merchantOwnerUid == existing().merchantOwnerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().merchantOwnerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'merchantReply', 'updatedAt'])
+          ) ||
+          (
+            existing().customerUid == request.auth.uid &&
+            incoming().status == 'closed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(enquiryId);
     }
 
     // =========================================================================

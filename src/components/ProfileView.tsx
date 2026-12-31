@@ -9,6 +9,7 @@ import {
   Package,
   ShoppingBag,
   SlidersHorizontal,
+  Store,
   Sun,
   Tag,
   User as UserIcon,
@@ -16,12 +17,15 @@ import {
 import type {
   ActiveView,
   GadgetOrder,
+  MerchantStore,
   OrderStatus,
+  ReferralCode,
   SellRequest,
   UserProfile,
 } from '../types/marketplace';
 import type { UserPreferences } from '../hooks/useUserPreferences';
 import { SafeImage } from './SafeImage';
+import { ReferralNetworkPanel } from './ReferralNetworkPanel';
 
 interface ProfileViewProps {
   userProfile: UserProfile | null;
@@ -32,12 +36,28 @@ interface ProfileViewProps {
   bagCount: number;
   customerRequests: SellRequest[];
   customerOrders: GadgetOrder[];
+  merchants: MerchantStore[];
+  ownedMerchants: MerchantStore[];
+  referralCodes: ReferralCode[];
+  busyAction: string | null;
   onSignIn: () => void;
   onSignOut: () => Promise<void>;
   onUpdateDisplayName: (name: string) => Promise<void>;
   onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
+  onGenerateReferralCode: (note?: string, preferredMerchantId?: string) => Promise<ReferralCode | null>;
+  onRevokeReferralCode: (code: string) => Promise<void>;
+  onRedeemReferralCode: (input: {
+    code: string;
+    storeName: string;
+    handle: string;
+    city: string;
+    specialty: string;
+    bio: string;
+  }) => Promise<{ ok: boolean; error?: string; merchantId?: string }>;
+  onOpenMerchantStore: (merchantId: string) => void;
   onNavigate: (view: ActiveView) => void;
   onOpenBag: () => void;
+  onNotify: (msg: string) => void;
 }
 
 export function ProfileView({
@@ -49,12 +69,21 @@ export function ProfileView({
   bagCount,
   customerRequests,
   customerOrders,
+  merchants,
+  ownedMerchants,
+  referralCodes,
+  busyAction,
   onSignIn,
   onSignOut,
   onUpdateDisplayName,
   onUpdateOrderStatus,
+  onGenerateReferralCode,
+  onRevokeReferralCode,
+  onRedeemReferralCode,
+  onOpenMerchantStore,
   onNavigate,
   onOpenBag,
+  onNotify,
 }: ProfileViewProps) {
   const [nameDraft, setNameDraft] = useState(userProfile?.displayName || '');
   const [cityDraft, setCityDraft] = useState(prefs.defaultCity);
@@ -83,15 +112,9 @@ export function ProfileView({
         <div className="w-14 h-14 rounded-full bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] flex items-center justify-center mx-auto text-[#141413] dark:text-[#F4F4F0]">
           <UserIcon className="w-6 h-6" />
         </div>
-        <div className="space-y-2">
-          <h1 className="font-display text-2xl font-bold text-[#141413] dark:text-[#F4F4F0]">
-            Customer Profile &amp; Preferences
-          </h1>
-          <p className="text-sm text-[#686763] dark:text-[#A1A19B] leading-relaxed">
-            Sign in with Google to customize dark mode, delivery city, orders, and sell-to-Shapes
-            requests. Public company details live under the Shapes Devices Stores tab.
-          </p>
-        </div>
+        <h1 className="font-display text-2xl font-bold text-[#141413] dark:text-[#F4F4F0]">
+          Profile &amp; Preferences
+        </h1>
 
         {/* Visitor Appearance Quick Toggle */}
         <div className="flex items-center justify-between bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg p-4 text-left">
@@ -154,18 +177,37 @@ export function ProfileView({
               {userProfile.displayName}
             </h1>
             <p className="text-xs text-[#686763] dark:text-[#A1A19B] truncate">
-              {userProfile.email} · Customer Account · Read, Watch &amp; Trade-In
+              {userProfile.email} ·{' '}
+              <span className="font-semibold text-[#D94E28] capitalize">
+                {userProfile.role === 'admin'
+                  ? 'Platform Admin'
+                  : userProfile.role === 'merchant'
+                  ? 'Verified Merchant'
+                  : 'Customer Account'}
+              </span>
+              {userProfile.referredByName ? ` · Verified by ${userProfile.referredByName}` : ''}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
+          {(userProfile.role === 'merchant' || userProfile.role === 'admin') && (
+            <button
+              type="button"
+              onClick={() => onNavigate('studio')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#D94E28] text-white rounded-lg hover:bg-[#BF411F] transition-colors whitespace-nowrap"
+            >
+              <Store className="w-3.5 h-3.5" />
+              <span>Merchant Studio</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => onNavigate('stores')}
             className="px-4 py-2 text-xs font-medium bg-[#F7F7F5] dark:bg-[#232320] text-[#141413] dark:text-[#F4F4F0] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg hover:bg-[#EBEBE6] dark:hover:bg-[#2C2C28] transition-colors whitespace-nowrap"
           >
-            Shapes Devices Public Info
+            Browse Stores
           </button>
 
           <button
@@ -179,54 +221,87 @@ export function ProfileView({
         </div>
       </section>
 
-      {/* Customer Account Privileges */}
+      {/* Distinct Account Role Privileges & Next Steps */}
       <section className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F0F0EC] dark:border-[#262623] pb-4">
           <div className="flex items-center gap-2">
             <Lock className="w-4 h-4 text-[#D94E28]" />
             <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F4F4F0]">
-              Customer Account Privileges &amp; Guidelines
+              {userProfile.role === 'merchant' || userProfile.role === 'admin'
+                ? 'Merchant Privileges & Publishing Access'
+                : 'Customer Privileges & Next Steps'}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('sell')}
-            className="px-3.5 py-2 text-xs font-medium bg-[#D94E28] text-white rounded-lg hover:bg-[#BF411F] transition-colors whitespace-nowrap"
-          >
-            Contact Shapes Devices to Sell
-          </button>
+          {userProfile.role === 'merchant' || userProfile.role === 'admin' ? (
+            <button
+              type="button"
+              onClick={() => onNavigate('studio')}
+              className="px-3.5 py-2 text-xs font-medium bg-[#D94E28] text-white rounded-lg hover:bg-[#BF411F] transition-colors whitespace-nowrap"
+            >
+              Publish Devices &amp; Reels
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onNavigate('sell')}
+              className="px-3.5 py-2 text-xs font-medium bg-[#D94E28] text-white rounded-lg hover:bg-[#BF411F] transition-colors whitespace-nowrap"
+            >
+              Sell / Trade-In via Store
+            </button>
+          )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs leading-relaxed">
           <div className="p-4 rounded-lg bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] space-y-1">
             <p className="font-semibold text-[#141413] dark:text-[#F4F4F0]">
-              Read Posts &amp; Watch Reels
+              Buy, Like, Comment &amp; Share
             </p>
             <p className="text-[#686763] dark:text-[#A1A19B]">
-              Browse official Shapes Devices listings, watch full-screen hardware reels, like items, and
-              ask technical questions in comments.
+              Signed-in accounts can reserve devices, check out, comment on listings, like posts &amp;
+              reels, and share across platforms.
             </p>
           </div>
           <div className="p-4 rounded-lg bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] space-y-1">
             <p className="font-semibold text-[#141413] dark:text-[#F4F4F0]">
-              Shapes-Mediated Selling Only
+              {userProfile.role === 'merchant' || userProfile.role === 'admin'
+                ? 'Post Devices & Hardware Reels'
+                : 'Referral-Only Merchant Upgrade'}
             </p>
             <p className="text-[#686763] dark:text-[#A1A19B]">
-              Direct self-posting is disabled for customers. Calculate your quote or submit your
-              gadget to Shapes Devices so our lab inspects and relists it.
+              {userProfile.role === 'merchant' || userProfile.role === 'admin'
+                ? 'List your devices and upload 9:16 reels from Merchant Studio for customers and other merchants to buy.'
+                : 'Direct posting is reserved for verified merchants. Enter a referral verification code below to unlock your store.'}
             </p>
           </div>
           <div className="p-4 rounded-lg bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] space-y-1">
             <p className="font-semibold text-[#141413] dark:text-[#F4F4F0]">
-              Live Delivery &amp; 14-Day Protection
+              {userProfile.role === 'merchant' || userProfile.role === 'admin'
+                ? 'Traceable Referral Verification'
+                : 'Live Delivery & Protection'}
             </p>
             <p className="text-[#686763] dark:text-[#A1A19B]">
-              Track couriers on Google Maps in Delivery, monitor worldwide prices, and buy with a
-              12-month Shapes hardware guarantee.
+              {userProfile.role === 'merchant' || userProfile.role === 'admin'
+                ? 'Generate single-use verification codes below to onboard trusted partners with full accountability lineage.'
+                : 'Track couriers on Google Maps in Delivery, monitor prices, and buy with Shapes Devices buyer protection.'}
             </p>
           </div>
         </div>
       </section>
+
+      {/* Referral Upgrade (Customers) OR Referral Code Generator & Accountability Network (Merchants/Admins) */}
+      <ReferralNetworkPanel
+        userProfile={userProfile}
+        merchants={merchants}
+        ownedMerchants={ownedMerchants}
+        referralCodes={referralCodes}
+        busyAction={busyAction}
+        onGenerateCode={onGenerateReferralCode}
+        onRevokeCode={onRevokeReferralCode}
+        onRedeemAndUpgrade={onRedeemReferralCode}
+        onOpenMerchantStudio={() => onNavigate('studio')}
+        onOpenMerchantStore={onOpenMerchantStore}
+        onNotify={onNotify}
+      />
 
       {/* Metrics Row */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">

@@ -217,15 +217,9 @@ export function CalculatorView({ onSubmitToSell }: CalculatorViewProps) {
   return (
     <div className="space-y-8">
       <div className="border-b border-[#E4E4E0] dark:border-[#2A2A27] pb-5 flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1.5">
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#141413] dark:text-[#F4F4F0]">
-            Device Price &amp; Condition Calculator
-          </h1>
-          <p className="text-sm text-[#686763] dark:text-[#A1A19B] max-w-2xl">
-            Estimate real-time resale value and Shapes Devices consignment payouts by factoring age,
-            battery health, scratches, cracks, and hardware defects.
-          </p>
-        </div>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#141413] dark:text-[#F4F4F0]">
+          Valuation Calculator
+        </h1>
 
         <button
           type="button"
@@ -566,11 +560,6 @@ export function CalculatorView({ onSubmitToSell }: CalculatorViewProps) {
             <span>Submit Calculated Device to Shapes Devices</span>
             <ArrowRight className="w-4 h-4" />
           </button>
-
-          <p className="text-[11px] text-[#686763] dark:text-[#A1A19B] leading-relaxed">
-            Final relist price and payout are confirmed by a Shapes Devices technician upon physical or
-            video bench inspection.
-          </p>
         </div>
       </div>
     </div>

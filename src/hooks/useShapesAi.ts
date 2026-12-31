@@ -1,11 +1,68 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { GadgetPost } from '../types/marketplace';
+import type { CurrencyCode, GadgetPost } from '../types/marketplace';
+
+export interface SuggestedGadgetRequest {
+  modelTitle: string;
+  category: string;
+  storage: string;
+  condition: string;
+  budget: number;
+  currency: CurrencyCode;
+  deliveryCity: string;
+  notes?: string;
+}
 
 export interface AiChatTurn {
   id: string;
   role: 'user' | 'assistant';
   text: string;
   isError?: boolean;
+  suggestedRequest?: SuggestedGadgetRequest;
+  submittedRequestId?: string;
+}
+
+function parseGadgetRequestMarker(rawReply: string): {
+  cleanText: string;
+  suggestedRequest?: SuggestedGadgetRequest;
+} {
+  const markerRegex = /\[\[GADGET_REQUEST:(\{[\s\S]*?\})\]\]/;
+  const match = rawReply.match(markerRegex);
+  if (!match) return { cleanText: rawReply };
+
+  const cleanText = rawReply.replace(markerRegex, '').trim();
+  try {
+    const parsed = JSON.parse(match[1]) as Partial<SuggestedGadgetRequest>;
+    const budget = Number(parsed.budget);
+    if (
+      typeof parsed.modelTitle === 'string' &&
+      parsed.modelTitle.trim().length >= 2 &&
+      typeof parsed.storage === 'string' &&
+      parsed.storage.trim().length >= 1 &&
+      typeof parsed.condition === 'string' &&
+      parsed.condition.trim().length >= 2 &&
+      typeof parsed.deliveryCity === 'string' &&
+      parsed.deliveryCity.trim().length >= 2 &&
+      Number.isFinite(budget) &&
+      budget > 0
+    ) {
+      return {
+        cleanText: cleanText || 'Here is your gadget request ready to send to verified merchants.',
+        suggestedRequest: {
+          modelTitle: parsed.modelTitle.trim().slice(0, 120),
+          category: String(parsed.category || 'iPhones').trim().slice(0, 40),
+          storage: parsed.storage.trim().slice(0, 40),
+          condition: parsed.condition.trim().slice(0, 40),
+          budget,
+          currency: parsed.currency === 'USD' ? 'USD' : 'NGN',
+          deliveryCity: parsed.deliveryCity.trim().slice(0, 100),
+          notes: typeof parsed.notes === 'string' ? parsed.notes.trim().slice(0, 400) : '',
+        },
+      };
+    }
+  } catch {
+    // Ignore malformed marker JSON safely
+  }
+  return { cleanText: cleanText || rawReply };
 }
 
 export function useShapesAi(isViewingAi: boolean) {
@@ -24,6 +81,12 @@ export function useShapesAi(isViewingAi: boolean) {
 
   const markAiRead = useCallback(() => {
     setHasUnreadAi(false);
+  }, []);
+
+  const markSuggestionSubmitted = useCallback((turnId: string, requestId: string) => {
+    setTurns((prev) =>
+      prev.map((t) => (t.id === turnId ? { ...t, submittedRequestId: requestId } : t)),
+    );
   }, []);
 
   const sendPrompt = useCallback(
@@ -82,12 +145,14 @@ export function useShapesAi(isViewingAi: boolean) {
             },
           ]);
         } else {
+          const { cleanText, suggestedRequest } = parseGadgetRequestMarker(data.reply);
           setTurns((prev) => [
             ...prev,
             {
               id: `a_${Date.now()}`,
               role: 'assistant',
-              text: data.reply || '',
+              text: cleanText,
+              suggestedRequest,
             },
           ]);
           if (!isViewingAiRef.current) {
@@ -121,6 +186,7 @@ export function useShapesAi(isViewingAi: boolean) {
     hasUnreadAi,
     sendPrompt,
     markAiRead,
+    markSuggestionSubmitted,
     clearChat,
   };
 }

@@ -1,29 +1,42 @@
 import { useEffect, useState } from 'react';
 import {
+  BarChart3,
   CheckCircle2,
   CloudUpload,
   Film,
   Inbox,
+  MessageSquare,
+  Network,
   Package,
   PlusSquare,
   RefreshCw,
   Send,
+  Star,
   XCircle,
 } from 'lucide-react';
 import {
   CATEGORIES,
   CONDITIONS,
   FIELD_LIMITS,
+  type CurrencyCode,
+  type EnquiryStatus,
   type GadgetCategory,
   type GadgetCondition,
+  type GadgetOffer,
   type GadgetOrder,
   type GadgetPost,
+  type GadgetRequest,
+  type MerchantEnquiry,
+  type MerchantReview,
   type MerchantStore,
   type OrderStatus,
+  type ReferralCode,
   type SellMessage,
   type SellRequest,
+  type UserProfile,
 } from '../types/marketplace';
 import { STUDIO_MEDIA_PRESETS } from '../data/catalogSeeds';
+import { ReferralNetworkPanel } from './ReferralNetworkPanel';
 
 interface MerchantStudioViewProps {
   ownedMerchants: MerchantStore[];
@@ -31,6 +44,10 @@ interface MerchantStudioViewProps {
   posts: GadgetPost[];
   merchantRequests: SellRequest[];
   merchantOrders: GadgetOrder[];
+  gadgetRequests: GadgetRequest[];
+  localOffers: GadgetOffer[];
+  merchantEnquiries: MerchantEnquiry[];
+  localReviews: MerchantReview[];
   cloudSeeded: boolean;
   busyAction: string | null;
   onInitializeCatalog: () => Promise<void>;
@@ -38,6 +55,23 @@ interface MerchantStudioViewProps {
   onSendMessage: (requestId: string, text: string, role: 'customer' | 'merchant') => Promise<void>;
   onSendOffer: (requestId: string, offerPrice: number, note?: string) => Promise<void>;
   onDeclineRequest: (requestId: string) => Promise<void>;
+  onSubmitGadgetOffer: (
+    req: GadgetRequest,
+    input: {
+      merchant: MerchantStore;
+      price: number;
+      currency: CurrencyCode;
+      condition: string;
+      deliveryEta: string;
+      warrantyNote?: string;
+      message: string;
+    },
+  ) => Promise<boolean>;
+  onUpdateEnquiryStatus: (
+    enquiryId: string,
+    status: EnquiryStatus,
+    merchantReply?: string,
+  ) => Promise<void>;
   onRelistGadget: (
     req: SellRequest,
     overrides: {
@@ -70,9 +104,23 @@ interface MerchantStudioViewProps {
     linkedPostId?: string;
   }) => Promise<string | null>;
   onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
+  userProfile: UserProfile | null;
+  referralCodes: ReferralCode[];
+  onGenerateReferralCode: (note?: string, preferredMerchantId?: string) => Promise<ReferralCode | null>;
+  onRevokeReferralCode: (code: string) => Promise<void>;
+  onRedeemReferralCode: (input: {
+    code: string;
+    storeName: string;
+    handle: string;
+    city: string;
+    specialty: string;
+    bio: string;
+  }) => Promise<{ ok: boolean; error?: string; merchantId?: string }>;
+  onOpenMerchantStore: (merchantId: string) => void;
+  onNotify: (msg: string) => void;
 }
 
-type StudioTab = 'inbox' | 'publish' | 'orders';
+type StudioTab = 'dashboard' | 'leads' | 'inbox' | 'publish' | 'orders' | 'referrals';
 
 export function MerchantStudioView({
   ownedMerchants,
@@ -80,6 +128,10 @@ export function MerchantStudioView({
   posts,
   merchantRequests,
   merchantOrders,
+  gadgetRequests,
+  localOffers,
+  merchantEnquiries,
+  localReviews,
   cloudSeeded,
   busyAction,
   onInitializeCatalog,
@@ -87,13 +139,29 @@ export function MerchantStudioView({
   onSendMessage,
   onSendOffer,
   onDeclineRequest,
+  onSubmitGadgetOffer,
+  onUpdateEnquiryStatus,
   onRelistGadget,
   onPublishPost,
   onPublishReel,
   onUpdateOrderStatus,
+  userProfile,
+  referralCodes,
+  onGenerateReferralCode,
+  onRevokeReferralCode,
+  onRedeemReferralCode,
+  onOpenMerchantStore,
+  onNotify,
 }: MerchantStudioViewProps) {
   const activeStores = ownedMerchants.length > 0 ? ownedMerchants : allMerchants;
-  const [tab, setTab] = useState<StudioTab>('inbox');
+  const [tab, setTab] = useState<StudioTab>('dashboard');
+
+  // Leads tab local state
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [offerReqId, setOfferReqId] = useState<string | null>(null);
+  const [leadOfferPrice, setLeadOfferPrice] = useState('');
+  const [leadOfferEta, setLeadOfferEta] = useState('48 hrs nationwide');
+  const [leadOfferMsg, setLeadOfferMsg] = useState('');
 
   const [selectedReqId, setSelectedReqId] = useState<string | null>(null);
   const [messages, setMessages] = useState<SellMessage[]>([]);
@@ -211,16 +279,56 @@ export function MerchantStudioView({
     }
   };
 
+  const ownedIds = new Set(activeStores.map((s) => s.id));
+  const storePosts = posts.filter((p) => ownedIds.has(p.merchantId));
+  const storeLikes = storePosts.reduce((sum, p) => sum + (p.likesCount || 0), 0);
+  const storeOffers = localOffers.filter((o) => ownedIds.has(o.merchantId));
+  const storeReviews = localReviews.filter((r) => ownedIds.has(r.merchantId));
+  const avgRating =
+    storeReviews.length > 0
+      ? (storeReviews.reduce((sum, r) => sum + r.rating, 0) / storeReviews.length).toFixed(1)
+      : (activeStores[0]?.ratingAvg ?? 0).toFixed(1);
+  const grossRevenue = merchantOrders.reduce((sum, o) => sum + (o.price || 0), 0);
+  const openGadgetReqs = gadgetRequests.filter((r) => r.status === 'open');
+  const openLeadsCount =
+    merchantEnquiries.filter((e) => e.status === 'new' || e.status === 'contacted').length +
+    openGadgetReqs.length;
+  const maxBar = Math.max(
+    1,
+    storePosts.length,
+    openLeadsCount,
+    storeOffers.length,
+    merchantOrders.length,
+  );
+
+  const handleSendLeadOffer = async (e: React.FormEvent, req: GadgetRequest) => {
+    e.preventDefault();
+    const store = activeStores[0];
+    if (!store) return;
+    const ok = await onSubmitGadgetOffer(req, {
+      merchant: store,
+      price: Number(leadOfferPrice) || req.budget,
+      currency: req.currency,
+      condition: req.condition,
+      deliveryEta: leadOfferEta.trim() || '48 hrs nationwide',
+      message: leadOfferMsg.trim() || `In stock and ready to ship to ${req.deliveryCity}.`,
+    });
+    if (ok) {
+      setOfferReqId(null);
+      setLeadOfferPrice('');
+      setLeadOfferMsg('');
+    }
+  };
+
   return (
     <div className="space-y-8">
       <div className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <h1 className="font-display text-2xl font-bold text-[#141413] dark:text-[#F4F4F0]">
-            Shapes Devices Store Studio
+            Merchant Studio
           </h1>
-          <p className="text-sm text-[#686763] dark:text-[#A1A19B]">
-            Publish verified Shapes Devices gadget posts &amp; reels, appraise customer sell requests,
-            and manage live dispatches.
+          <p className="text-xs font-mono text-[#686763] dark:text-[#A1A19B]">
+            {activeStores.map((s) => s.storeName).join(' · ')}
           </p>
         </div>
 
@@ -242,6 +350,30 @@ export function MerchantStudioView({
           <div className="flex items-center gap-1 p-1 bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg overflow-x-auto max-w-full">
             <button
               type="button"
+              onClick={() => setTab('dashboard')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                tab === 'dashboard'
+                  ? 'bg-white dark:bg-[#191918] text-[#141413] dark:text-[#F4F4F0] shadow-xs'
+                  : 'text-[#686763] dark:text-[#A1A19B] hover:text-[#141413] dark:hover:text-[#F4F4F0]'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>Dashboard</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('leads')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                tab === 'leads'
+                  ? 'bg-white dark:bg-[#191918] text-[#141413] dark:text-[#F4F4F0] shadow-xs'
+                  : 'text-[#686763] dark:text-[#A1A19B] hover:text-[#141413] dark:hover:text-[#F4F4F0]'
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Leads ({openLeadsCount})</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setTab('inbox')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 tab === 'inbox'
@@ -250,7 +382,7 @@ export function MerchantStudioView({
               }`}
             >
               <Inbox className="w-3.5 h-3.5" />
-              <span>Inbox ({merchantRequests.length})</span>
+              <span>Consign ({merchantRequests.length})</span>
             </button>
             <button
               type="button"
@@ -276,9 +408,289 @@ export function MerchantStudioView({
               <Package className="w-3.5 h-3.5" />
               <span>Orders ({merchantOrders.length})</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setTab('referrals')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                tab === 'referrals'
+                  ? 'bg-white dark:bg-[#191918] text-[#141413] dark:text-[#F4F4F0] shadow-xs'
+                  : 'text-[#686763] dark:text-[#A1A19B] hover:text-[#141413] dark:hover:text-[#F4F4F0]'
+              }`}
+            >
+              <Network className="w-3.5 h-3.5" />
+              <span>Referrals ({referralCodes.length})</span>
+            </button>
           </div>
         </div>
       </div>
+
+      {/* TAB: MERCHANT PERFORMANCE DASHBOARD */}
+      {tab === 'dashboard' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {[
+              { label: 'Active Listings', value: String(storePosts.length), sub: `${storeLikes} likes` },
+              { label: 'Open Leads', value: String(openLeadsCount), sub: `${merchantEnquiries.length} enquiries` },
+              { label: 'Offers Sent', value: String(storeOffers.length), sub: `${openGadgetReqs.length} live requests` },
+              { label: 'Gross Revenue', value: `$${grossRevenue.toLocaleString()}`, sub: `${merchantOrders.length} orders` },
+            ].map((kpi) => (
+              <div
+                key={kpi.label}
+                className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-5 space-y-1"
+              >
+                <p className="font-mono text-[11px] uppercase tracking-wider text-[#686763] dark:text-[#A1A19B]">
+                  {kpi.label}
+                </p>
+                <p className="font-display text-2xl sm:text-3xl font-bold tabular-nums text-[#141413] dark:text-[#F4F4F0]">
+                  {kpi.value}
+                </p>
+                <p className="text-xs text-[#686763] dark:text-[#A1A19B] tabular-nums">{kpi.sub}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-8 bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-5 space-y-4">
+              <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F4F4F0]">
+                Store Funnel
+              </h2>
+              <div className="space-y-3">
+                {[
+                  { label: 'Active Listings', count: storePosts.length, color: 'bg-[#141413] dark:bg-[#F4F4F0]' },
+                  { label: 'Open Leads & Requests', count: openLeadsCount, color: 'bg-[#D94E28]' },
+                  { label: 'Offers Sent', count: storeOffers.length, color: 'bg-[#2C7A52]' },
+                  { label: 'Orders', count: merchantOrders.length, color: 'bg-[#686763]' },
+                ].map((bar) => (
+                  <div key={bar.label} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs font-mono tabular-nums">
+                      <span className="text-[#141413] dark:text-[#F4F4F0]">{bar.label}</span>
+                      <span className="text-[#686763] dark:text-[#A1A19B]">{bar.count}</span>
+                    </div>
+                    <div className="h-2.5 bg-[#F0F0EC] dark:bg-[#232320] rounded-full overflow-hidden">
+                      <div
+                        className={`h-full ${bar.color} transition-all`}
+                        style={{ width: `${Math.max(4, Math.round((bar.count / maxBar) * 100))}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="lg:col-span-4 bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-1">
+                <p className="font-mono text-[11px] uppercase tracking-wider text-[#686763] dark:text-[#A1A19B]">
+                  Merchant Rating
+                </p>
+                <div className="flex items-center gap-2">
+                  <Star className="w-6 h-6 text-[#D94E28] fill-[#D94E28]" />
+                  <span className="font-display text-3xl font-bold tabular-nums text-[#141413] dark:text-[#F4F4F0]">
+                    {avgRating}
+                  </span>
+                </div>
+                <p className="text-xs text-[#686763] dark:text-[#A1A19B]">
+                  {storeReviews.length || activeStores[0]?.reviewsCount || 0} verified reviews
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTab('leads')}
+                  className="flex-1 px-3 py-2 text-xs font-semibold bg-[#D94E28] text-white rounded-lg hover:bg-[#BF411F]"
+                >
+                  Open Leads
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('publish')}
+                  className="flex-1 px-3 py-2 text-xs font-medium bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg"
+                >
+                  New Listing
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: SALES LEADS & DIRECT ENQUIRIES */}
+      {tab === 'leads' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          {/* Direct Price-List Enquiries */}
+          <section className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E4E4E0] dark:border-[#2A2A27] flex items-center justify-between">
+              <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F4F4F0]">
+                Direct Enquiries ({merchantEnquiries.length})
+              </h2>
+            </div>
+            {merchantEnquiries.length === 0 ? (
+              <div className="p-8 text-center text-sm text-[#686763] dark:text-[#A1A19B]">
+                No direct enquiries yet.
+              </div>
+            ) : (
+              <div className="divide-y divide-[#F0F0EC] dark:divide-[#262623]">
+                {merchantEnquiries.map((enq) => (
+                  <div key={enq.id} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-display text-sm font-semibold text-[#141413] dark:text-[#F4F4F0]">
+                          {enq.itemModel}
+                        </p>
+                        <p className="text-xs text-[#686763] dark:text-[#A1A19B]">
+                          {enq.customerName} · {enq.deliveryCity}
+                          {enq.itemPrice
+                            ? ` · ${enq.currency === 'NGN' ? '₦' : '$'}${enq.itemPrice.toLocaleString()}`
+                            : ''}
+                        </p>
+                      </div>
+                      <select
+                        value={enq.status}
+                        onChange={(e) =>
+                          void onUpdateEnquiryStatus(
+                            enq.id,
+                            e.target.value as EnquiryStatus,
+                            replyDrafts[enq.id] ?? enq.merchantReply,
+                          )
+                        }
+                        className="px-2 py-1 text-[11px] font-mono bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-md"
+                      >
+                        <option value="new">new</option>
+                        <option value="contacted">contacted</option>
+                        <option value="offer_sent">offer_sent</option>
+                        <option value="won">won</option>
+                        <option value="closed">closed</option>
+                      </select>
+                    </div>
+                    <p className="text-xs text-[#141413] dark:text-[#F4F4F0] bg-[#FAF9F6] dark:bg-[#141413] p-2.5 rounded-lg">
+                      {enq.message}
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={replyDrafts[enq.id] ?? enq.merchantReply ?? ''}
+                        onChange={(e) =>
+                          setReplyDrafts((prev) => ({ ...prev, [enq.id]: e.target.value }))
+                        }
+                        placeholder="Quick reply / stock confirmation..."
+                        className="flex-1 px-2.5 py-1.5 text-xs bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void onUpdateEnquiryStatus(
+                            enq.id,
+                            enq.status === 'new' ? 'contacted' : enq.status,
+                            replyDrafts[enq.id] ?? enq.merchantReply ?? '',
+                          )
+                        }
+                        className="px-3 py-1.5 text-xs font-medium bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] rounded-lg"
+                      >
+                        Reply
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Open Demand Marketplace Requests */}
+          <section className="bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E4E4E0] dark:border-[#2A2A27]">
+              <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F4F4F0]">
+                Open Gadget Requests ({openGadgetReqs.length})
+              </h2>
+            </div>
+            {openGadgetReqs.length === 0 ? (
+              <div className="p-8 text-center text-sm text-[#686763] dark:text-[#A1A19B]">
+                No open requests right now.
+              </div>
+            ) : (
+              <div className="divide-y divide-[#F0F0EC] dark:divide-[#262623]">
+                {openGadgetReqs.map((req) => (
+                  <div key={req.id} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-display text-sm font-semibold text-[#141413] dark:text-[#F4F4F0]">
+                          {req.modelTitle}
+                        </p>
+                        <p className="text-xs text-[#686763] dark:text-[#A1A19B]">
+                          {req.storage} · {req.condition} · {req.deliveryCity}
+                        </p>
+                      </div>
+                      <span className="font-mono text-xs font-bold tabular-nums text-[#D94E28] shrink-0">
+                        {req.currency === 'NGN' ? '₦' : '$'}
+                        {Math.round(req.budget).toLocaleString()}
+                      </span>
+                    </div>
+
+                    {offerReqId === req.id ? (
+                      <form
+                        onSubmit={(e) => void handleSendLeadOffer(e, req)}
+                        className="p-3 rounded-lg bg-[#FAF9F6] dark:bg-[#141413] border border-[#E4E4E0] dark:border-[#2A2A27] space-y-2"
+                      >
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="number"
+                            required
+                            min={1}
+                            placeholder={`Price (${req.currency})`}
+                            value={leadOfferPrice}
+                            onChange={(e) => setLeadOfferPrice(e.target.value)}
+                            className="px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg"
+                          />
+                          <input
+                            type="text"
+                            placeholder="ETA (e.g., 48 hrs)"
+                            value={leadOfferEta}
+                            onChange={(e) => setLeadOfferEta(e.target.value)}
+                            className="px-2.5 py-1.5 text-xs bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg"
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Offer message (battery %, warranty, dispatch)..."
+                          value={leadOfferMsg}
+                          onChange={(e) => setLeadOfferMsg(e.target.value)}
+                          className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg"
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setOfferReqId(null)}
+                            className="px-3 py-1.5 text-xs text-[#686763]"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={busyAction === `goffer_${req.id}`}
+                            className="px-3 py-1.5 text-xs font-semibold bg-[#D94E28] text-white rounded-lg"
+                          >
+                            Send Offer
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOfferReqId(req.id);
+                          setLeadOfferPrice(String(req.budget));
+                        }}
+                        className="px-3 py-1.5 text-xs font-medium bg-[#D94E28] text-white rounded-lg hover:bg-[#BF411F]"
+                      >
+                        Send Offer
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
 
       {/* TAB 1: Customer Consignment Inbox & Relisting */}
       {tab === 'inbox' && (
@@ -875,6 +1287,22 @@ export function MerchantStudioView({
             ))
           )}
         </div>
+      )}
+
+      {/* TAB 4: Merchant Referral Codes & Accountability Network */}
+      {tab === 'referrals' && (
+        <ReferralNetworkPanel
+          userProfile={userProfile}
+          merchants={allMerchants}
+          ownedMerchants={ownedMerchants}
+          referralCodes={referralCodes}
+          busyAction={busyAction}
+          onGenerateCode={onGenerateReferralCode}
+          onRevokeCode={onRevokeReferralCode}
+          onRedeemAndUpgrade={onRedeemReferralCode}
+          onOpenMerchantStore={onOpenMerchantStore}
+          onNotify={onNotify}
+        />
       )}
     </div>
   );

@@ -13,6 +13,7 @@ interface BagDrawerProps {
   onRemoveFromBag: (postId: string) => void;
   onCheckoutItem: (post: GadgetPost, city: string) => Promise<boolean>;
   onSignOut: () => Promise<void>;
+  onRequireSignIn: (reason: string) => void;
 }
 
 export function BagDrawer({
@@ -25,6 +26,7 @@ export function BagDrawer({
   onRemoveFromBag,
   onCheckoutItem,
   onSignOut,
+  onRequireSignIn,
 }: BagDrawerProps) {
   const [city, setCity] = useState(defaultCity);
   const [submitting, setSubmitting] = useState(false);
@@ -39,6 +41,10 @@ export function BagDrawer({
 
   const handleReserveAll = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!userProfile) {
+      onRequireSignIn('Sign in to buy and check out items in your bag.');
+      return;
+    }
     if (!city.trim() || bagPosts.length === 0) return;
     setSubmitting(true);
     for (const post of bagPosts) {
@@ -78,6 +84,27 @@ export function BagDrawer({
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-6">
+          {!userProfile && (
+            <div className="rounded-xl border border-[#D94E28]/35 bg-[#D94E28]/8 p-4 space-y-2.5">
+              <p className="text-xs font-semibold text-[#141413] dark:text-[#F4F4F0]">
+                Sign in to save items &amp; check out
+              </p>
+              <p className="text-xs text-[#686763] dark:text-[#A1A19B]">
+                Create a free account to add devices to your bag, place orders, and track delivery.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onRequireSignIn('Sign in to save items and complete checkout.');
+                }}
+                className="px-4 py-2 text-xs font-semibold bg-[#D94E28] text-white rounded-lg hover:bg-[#BF411F]"
+              >
+                Sign in with Google
+              </button>
+            </div>
+          )}
+
           <div className="space-y-3">
             <h3 className="text-xs font-semibold text-[#686763] dark:text-[#A1A19B]">
               Saved in Bag ({bagPosts.length})

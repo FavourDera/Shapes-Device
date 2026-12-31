@@ -94,8 +94,40 @@ export interface UserProfile {
   photoURL?: string;
   role: UserRole;
   merchantId?: string;
+  referredByCode?: string;
+  referredByUid?: string;
+  referredByName?: string;
+  referredByMerchantId?: string;
+  referralChain?: string[];
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export type ReferralStatus = 'active' | 'redeemed' | 'revoked';
+
+export interface ReferralCode {
+  code: string;
+  issuerUid: string;
+  issuerName: string;
+  issuerMerchantId: string;
+  issuerStoreName: string;
+  status: ReferralStatus;
+  note?: string;
+  redeemedByUid?: string;
+  redeemedByName?: string;
+  redeemedMerchantId?: string;
+  redeemedStoreName?: string;
+  redeemedAt?: unknown;
+  createdAt?: unknown;
+}
+
+export interface SharePayload {
+  title: string;
+  text: string;
+  url: string;
+  price?: number;
+  merchantName?: string;
+  imageUrl?: string;
 }
 
 export interface MerchantLocation {
@@ -123,6 +155,7 @@ export interface MerchantVideo {
 
 export interface CommunityPriceItem {
   id: string;
+  category?: string;
   model: string;
   condition: string;
   spec: string;
@@ -162,10 +195,18 @@ export interface MerchantStore {
   warranty?: string;
   returnPolicy?: string;
   consignmentTerms?: string;
+  referredByCode?: string;
+  referredByUid?: string;
+  referredByName?: string;
+  referredByMerchantId?: string;
+  referralChain?: string[];
   rulesAndRegulations?: string[];
   locations?: MerchantLocation[];
   videos?: MerchantVideo[];
   communityPosts?: MerchantCommunityPost[];
+  ratingAvg?: number;
+  reviewsCount?: number;
+  shipsNationwide?: boolean;
 }
 
 export interface GadgetPost {
@@ -257,6 +298,93 @@ export interface SellMessage {
   senderRole: 'customer' | 'merchant';
   text: string;
   createdAt?: unknown;
+}
+
+export type CurrencyCode = 'NGN' | 'USD';
+export type RequestCondition =
+  | 'Brand New'
+  | 'Excellent'
+  | 'Good'
+  | 'Fair'
+  | 'Mint Open-Box'
+  | 'Certified Pre-Owned';
+
+export type GadgetRequestStatus = 'open' | 'offer_accepted' | 'closed';
+
+export interface GadgetRequest {
+  id: string;
+  customerUid: string;
+  customerName: string;
+  modelTitle: string;
+  category: string;
+  storage: string;
+  condition: RequestCondition | string;
+  budget: number;
+  currency: CurrencyCode;
+  deliveryCity: string;
+  notes?: string;
+  status: GadgetRequestStatus;
+  acceptedOfferId?: string;
+  offersCount: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  isDemoLocal?: boolean;
+}
+
+export type GadgetOfferStatus = 'pending' | 'accepted' | 'declined';
+
+export interface GadgetOffer {
+  id: string;
+  requestId: string;
+  merchantId: string;
+  merchantOwnerUid: string;
+  merchantName: string;
+  merchantCity: string;
+  price: number;
+  currency: CurrencyCode;
+  condition: string;
+  deliveryEta: string;
+  warrantyNote?: string;
+  message: string;
+  status: GadgetOfferStatus;
+  createdAt?: unknown;
+  isDemoLocal?: boolean;
+}
+
+export type EnquiryStatus = 'new' | 'contacted' | 'offer_sent' | 'won' | 'closed';
+export type EnquirySource = 'price_list' | 'storefront' | 'product';
+
+export interface MerchantEnquiry {
+  id: string;
+  customerUid: string;
+  customerName: string;
+  merchantId: string;
+  merchantOwnerUid: string;
+  merchantName: string;
+  source: EnquirySource;
+  itemCategory?: string;
+  itemModel: string;
+  itemSpec?: string;
+  itemPrice?: number;
+  currency: CurrencyCode;
+  deliveryCity: string;
+  message: string;
+  status: EnquiryStatus;
+  merchantReply?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface MerchantReview {
+  id: string;
+  merchantId: string;
+  authorUid: string;
+  authorName: string;
+  rating: number;
+  comment: string;
+  verifiedBuyer?: boolean;
+  createdAt?: unknown;
+  isDemoLocal?: boolean;
 }
 
 export interface GadgetOrder {
@@ -375,6 +503,7 @@ export type ActiveView =
   | 'price_tracker'
   | 'calculator'
   | 'tracking'
+  | 'request_gadget'
   | 'reels'
   | 'stores'
   | 'sell'

@@ -27,6 +27,7 @@ import type {
   SellMessage,
   SellPrefill,
   SellRequest,
+  SharePayload,
 } from '../types/marketplace';
 import { SafeImage } from './SafeImage';
 import { MerchantAvatar } from './MerchantAvatar';
@@ -68,6 +69,8 @@ interface ProductViewerViewProps {
   onSubscribeMessages: (requestId: string, cb: (msgs: SellMessage[]) => void) => () => void;
   onSendMessage: (requestId: string, text: string, role: 'customer' | 'merchant') => Promise<void>;
   onRespondOffer: (requestId: string, status: 'accepted' | 'declined') => Promise<void>;
+  onRequireSignIn: (reason: string) => void;
+  onShareItem: (payload: SharePayload) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -97,7 +100,9 @@ export function ProductViewerView({
   onSubscribeMessages,
   onSendMessage,
   onRespondOffer,
-  onNotify,
+  onRequireSignIn,
+  onShareItem,
+  onNotify: _onNotify,
 }: ProductViewerViewProps) {
   const [buyOpen, setBuyOpen] = useState(false);
   const [buyMode, setBuyMode] = useState<'reserve' | 'swap'>('reserve');
@@ -199,6 +204,10 @@ export function ProductViewerView({
 
   const handleReserve = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isSignedIn) {
+      onRequireSignIn('Sign in to buy and check out devices from verified merchants.');
+      return;
+    }
     setReserving(true);
     const ok = await onReserveNow(post, shippingCity);
     setReserving(false);
@@ -210,6 +219,10 @@ export function ProductViewerView({
 
   const handleSendComment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isSignedIn) {
+      onRequireSignIn('Sign in to comment and ask merchants questions.');
+      return;
+    }
     if (!commentDraft.trim()) return;
     if (post.isDemoLocal || post.isCmsManaged) {
       setComments((prev) => [
@@ -217,7 +230,7 @@ export function ProductViewerView({
         {
           id: `local_${Date.now()}`,
           postId: post.id,
-          authorUid: 'visitor',
+          authorUid: 'member',
           authorName: 'You',
           authorRole: 'customer',
           text: commentDraft.trim(),
@@ -234,10 +247,18 @@ export function ProductViewerView({
   };
 
   const handleShare = () => {
-    if (navigator.clipboard) {
-      void navigator.clipboard.writeText(`${window.location.origin}/?post=${post.id}`);
+    if (!isSignedIn) {
+      onRequireSignIn('Sign in to share this device to other platforms.');
+      return;
     }
-    onNotify(`Link copied for ${post.title}.`);
+    onShareItem({
+      title: post.title,
+      text: post.caption,
+      url: `${window.location.origin}/?post=${post.id}`,
+      price: post.price,
+      merchantName: post.merchantName,
+      imageUrl: post.imageUrl,
+    });
   };
 
   return (
@@ -334,6 +355,10 @@ export function ProductViewerView({
               <button
                 type="button"
                 onClick={() => {
+                  if (!isSignedIn) {
+                    onRequireSignIn('Sign in to buy, reserve, or trade in this device.');
+                    return;
+                  }
                   setBuyOpen(true);
                   setBuyMode('reserve');
                 }}
@@ -346,7 +371,13 @@ export function ProductViewerView({
 
               <button
                 type="button"
-                onClick={() => onToggleBag(post.id)}
+                onClick={() => {
+                  if (!isSignedIn) {
+                    onRequireSignIn('Sign in to save items to your bag.');
+                    return;
+                  }
+                  onToggleBag(post.id);
+                }}
                 className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
                   inBag
                     ? 'bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] border-[#141413] dark:border-[#F4F4F0]'
@@ -359,7 +390,13 @@ export function ProductViewerView({
 
               <button
                 type="button"
-                onClick={() => onToggleLike(post)}
+                onClick={() => {
+                  if (!isSignedIn) {
+                    onRequireSignIn('Sign in to like merchant posts.');
+                    return;
+                  }
+                  onToggleLike(post);
+                }}
                 aria-label={`Like ${post.title}`}
                 className={`inline-flex items-center gap-1 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
                   liked
@@ -583,23 +620,38 @@ export function ProductViewerView({
               </h2>
             </div>
 
-            <form onSubmit={handleSendComment} className="flex items-center gap-2">
-              <input
-                type="text"
-                maxLength={400}
-                value={commentDraft}
-                onChange={(e) => setCommentDraft(e.target.value)}
-                placeholder={`Ask ${merchant.storeName} about battery health, accessories, or pickup...`}
-                className="flex-1 px-3 py-2 text-xs sm:text-sm bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg text-[#141413] dark:text-[#F4F4F0] focus:outline-none focus:border-[#141413] dark:focus:border-[#F4F4F0]"
-              />
-              <button
-                type="submit"
-                aria-label="Post comment"
-                className="px-3.5 py-2 bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] rounded-lg hover:bg-[#2A2A28] dark:hover:bg-white transition-colors"
-              >
-                <Send className="w-4 h-4" />
-              </button>
-            </form>
+            {isSignedIn ? (
+              <form onSubmit={handleSendComment} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  maxLength={400}
+                  value={commentDraft}
+                  onChange={(e) => setCommentDraft(e.target.value)}
+                  placeholder={`Ask ${merchant.storeName} about battery health, accessories, or pickup...`}
+                  className="flex-1 px-3 py-2 text-xs sm:text-sm bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg text-[#141413] dark:text-[#F4F4F0] focus:outline-none focus:border-[#141413] dark:focus:border-[#F4F4F0]"
+                />
+                <button
+                  type="submit"
+                  aria-label="Post comment"
+                  className="px-3.5 py-2 bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] rounded-lg hover:bg-[#2A2A28] dark:hover:bg-white transition-colors"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              </form>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E4E4E0] dark:border-[#2A2A27] bg-[#F7F7F5] dark:bg-[#232320] px-4 py-3">
+                <p className="text-xs text-[#686763] dark:text-[#A1A19B]">
+                  Sign in to comment or ask {merchant.storeName} a question.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onRequireSignIn('Sign in to comment on merchant posts.')}
+                  className="px-3.5 py-1.5 text-xs font-semibold bg-[#D94E28] text-white rounded-lg hover:bg-[#BF411F] whitespace-nowrap"
+                >
+                  Sign in to comment
+                </button>
+              </div>
+            )}
 
             {loadingComments ? (
               <p className="text-xs text-[#686763] dark:text-[#A1A19B]">Loading comments...</p>

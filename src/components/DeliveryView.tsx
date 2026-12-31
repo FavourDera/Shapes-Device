@@ -395,15 +395,9 @@ export function DeliveryView({ orders, theme, deliveryOverrides }: DeliveryViewP
   return (
     <div className="space-y-8">
       <div className="border-b border-[#E4E4E0] dark:border-[#2A2A27] pb-5 flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1.5">
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#141413] dark:text-[#F4F4F0]">
-            {deliveryOverrides?.headline || 'Delivery & Live Courier Maps'}
-          </h1>
-          <p className="text-sm text-[#686763] dark:text-[#A1A19B] max-w-2xl">
-            {deliveryOverrides?.subtitle ||
-              'Track active Shapes Devices dispatches with live route telemetry, courier coordinates, and worldwide calibration hub coverage.'}
-          </p>
-        </div>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#141413] dark:text-[#F4F4F0]">
+          {deliveryOverrides?.headline || 'Delivery & Live Maps'}
+        </h1>
 
         <div className="flex items-center gap-1 p-1 bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg">
           <button

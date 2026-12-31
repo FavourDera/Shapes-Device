@@ -58,6 +58,12 @@ export function Header({
       },
     },
     {
+      id: 'request_gadget',
+      label: 'Request',
+      isActive: activeView === 'request_gadget',
+      onClick: () => onNavigate('request_gadget'),
+    },
+    {
       id: 'delivery',
       label: 'Delivery',
       isActive: activeView === 'delivery',

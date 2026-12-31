@@ -172,12 +172,13 @@ export function SellViaStoreView({
             </div>
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#141413] dark:text-[#F4F4F0]">
               {sectionTitle ||
-                `Sell or swap your gadget via ${targetMerchant?.storeName || 'Shapes Devices'}`}
+                `Sell or swap · ${targetMerchant?.storeName || 'Shapes Devices'}`}
             </h2>
-            <p className="text-sm text-[#686763] dark:text-[#A1A19B] leading-relaxed">
-              {sectionSubtitle ||
-                `Submit your gadget specs below—${targetMerchant?.storeName || 'the store'} inspects, agrees on a price with you in direct chat, and relists it under verified protection.`}
-            </p>
+            {sectionSubtitle ? (
+              <p className="text-sm text-[#686763] dark:text-[#A1A19B] leading-relaxed">
+                {sectionSubtitle}
+              </p>
+            ) : null}
           </div>
           <div className="flex flex-col sm:flex-row md:flex-col items-stretch sm:items-center md:items-end gap-2 shrink-0">
             <div className="flex items-center gap-2 text-xs text-[#686763] dark:text-[#A1A19B] bg-[#F7F7F5] dark:bg-[#232320] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-lg px-4 py-2.5">

@@ -378,56 +378,249 @@ export function resolveShipmentForCity(
   };
 }
 
+export const USD_TO_NGN_RATE = 1550;
+
+export interface PriceTrackerStorageConfig {
+  label: string;
+  multiplier: number;
+}
+
+export interface PriceTrackerMerchantQuote {
+  merchantId: string;
+  merchantName: string;
+  city: string;
+  priceUsd: number;
+  condition: string;
+  stock: string;
+}
+
+export interface PriceTrackerResaleGrade {
+  grade: string;
+  pct: number;
+  note: string;
+}
+
 export interface PriceTrackerItem {
   id: string;
   name: string;
   brand: string;
-  category: GadgetCategory;
+  category: string;
   msrp: number;
+  newPriceUsd: number;
+  usedPriceUsd: number;
   shapesVerifiedPrice: number;
   globalAvgPrice: number;
   change30dPct: number;
   high52w: number;
   low52w: number;
+  storageConfigs: PriceTrackerStorageConfig[];
+  merchantQuotes: PriceTrackerMerchantQuote[];
+  resaleEstimates: PriceTrackerResaleGrade[];
   regions: {
     region: string;
     streetAvg: number;
     stockNote: string;
   }[];
-  monthlyHistory: { month: string; globalAvg: number; shapesPrice: number }[];
+  monthlyHistory: { month: string; globalAvg: number; shapesPrice: number; newAvg: number; usedAvg: number }[];
 }
 
 export const WORLDWIDE_PRICE_TRACKER: PriceTrackerItem[] = [
+  {
+    id: 'trk_iphone_15_pro',
+    name: 'iPhone 15 Pro Titanium',
+    brand: 'Apple',
+    category: 'iPhones',
+    msrp: 999,
+    newPriceUsd: 780,
+    usedPriceUsd: 548,
+    shapesVerifiedPrice: 548,
+    globalAvgPrice: 585,
+    change30dPct: -2.1,
+    high52w: 790,
+    low52w: 515,
+    storageConfigs: [
+      { label: '128GB', multiplier: 0.9 },
+      { label: '256GB', multiplier: 1.0 },
+      { label: '512GB', multiplier: 1.18 },
+      { label: '1TB', multiplier: 1.34 },
+    ],
+    merchantQuotes: [
+      { merchantId: 'shapes_inc', merchantName: 'Shapes Devices', city: 'Lagos · NY', priceUsd: 548, condition: 'Excellent', stock: 'In Stock' },
+      { merchantId: 'kibo_optics', merchantName: 'Kibo Optics Studio', city: 'Tokyo · Zurich', priceUsd: 572, condition: 'Mint Open-Box', stock: 'Low Stock' },
+      { merchantId: 'volt_grid', merchantName: 'VoltGrid Electronics', city: 'Lagos · London', priceUsd: 560, condition: 'Certified Pre-Owned', stock: 'In Stock' },
+    ],
+    resaleEstimates: [
+      { grade: 'Brand New Sealed', pct: 0.91, note: 'Unactivated warranty' },
+      { grade: 'Excellent (92%+ Battery)', pct: 0.82, note: 'Clean frame & screen' },
+      { grade: 'Good (85–91% Battery)', pct: 0.72, note: 'Light micro-scratches' },
+      { grade: 'Fair', pct: 0.56, note: 'Visible wear / low battery' },
+    ],
+    regions: [
+      { region: 'Lagos / Nigeria', streetAvg: 552, stockNote: 'High Demand' },
+      { region: 'North America (US)', streetAvg: 585, stockNote: 'Unlocked eSIM' },
+      { region: 'Europe (EU / CH)', streetAvg: 605, stockNote: 'Dual SIM / Physical' },
+      { region: 'United Kingdom', streetAvg: 590, stockNote: 'Steady Supply' },
+    ],
+    monthlyHistory: [
+      { month: 'Jan', globalAvg: 695, shapesPrice: 660, newAvg: 890, usedAvg: 645 },
+      { month: 'Feb', globalAvg: 682, shapesPrice: 648, newAvg: 875, usedAvg: 632 },
+      { month: 'Mar', globalAvg: 668, shapesPrice: 630, newAvg: 860, usedAvg: 618 },
+      { month: 'Apr', globalAvg: 655, shapesPrice: 615, newAvg: 845, usedAvg: 605 },
+      { month: 'May', globalAvg: 642, shapesPrice: 602, newAvg: 830, usedAvg: 592 },
+      { month: 'Jun', globalAvg: 630, shapesPrice: 590, newAvg: 818, usedAvg: 580 },
+      { month: 'Jul', globalAvg: 622, shapesPrice: 580, newAvg: 805, usedAvg: 572 },
+      { month: 'Aug', globalAvg: 610, shapesPrice: 570, newAvg: 798, usedAvg: 565 },
+      { month: 'Sep', globalAvg: 602, shapesPrice: 562, newAvg: 792, usedAvg: 558 },
+      { month: 'Oct', globalAvg: 594, shapesPrice: 556, newAvg: 788, usedAvg: 552 },
+      { month: 'Nov', globalAvg: 590, shapesPrice: 552, newAvg: 784, usedAvg: 550 },
+      { month: 'Dec', globalAvg: 585, shapesPrice: 548, newAvg: 780, usedAvg: 548 },
+    ],
+  },
+  {
+    id: 'trk_iphone_16_pro',
+    name: 'iPhone 16 Pro Titanium',
+    brand: 'Apple',
+    category: 'iPhones',
+    msrp: 1099,
+    newPriceUsd: 1045,
+    usedPriceUsd: 890,
+    shapesVerifiedPrice: 960,
+    globalAvgPrice: 995,
+    change30dPct: -1.4,
+    high52w: 1120,
+    low52w: 880,
+    storageConfigs: [
+      { label: '128GB', multiplier: 0.91 },
+      { label: '256GB', multiplier: 1.0 },
+      { label: '512GB', multiplier: 1.16 },
+      { label: '1TB', multiplier: 1.32 },
+    ],
+    merchantQuotes: [
+      { merchantId: 'shapes_inc', merchantName: 'Shapes Devices', city: 'Lagos · NY', priceUsd: 960, condition: 'Mint Open-Box', stock: 'In Stock' },
+      { merchantId: 'kibo_optics', merchantName: 'Kibo Optics Studio', city: 'Tokyo · Zurich', priceUsd: 985, condition: 'Brand New', stock: 'In Stock' },
+    ],
+    resaleEstimates: [
+      { grade: 'Brand New Sealed', pct: 0.93, note: 'Factory seal intact' },
+      { grade: 'Excellent (98%+ Battery)', pct: 0.85, note: 'Low cycles' },
+      { grade: 'Good (90%+ Battery)', pct: 0.76, note: 'Minor scuffs' },
+      { grade: 'Fair', pct: 0.61, note: 'Cosmetic wear' },
+    ],
+    regions: [
+      { region: 'Lagos / Nigeria', streetAvg: 970, stockNote: 'Ships Nationwide' },
+      { region: 'North America (US)', streetAvg: 995, stockNote: 'Unlocked' },
+      { region: 'Europe (EU / CH)', streetAvg: 1030, stockNote: 'VAT Included' },
+      { region: 'Japan (Tokyo)', streetAvg: 948, stockNote: 'FX Spread' },
+    ],
+    monthlyHistory: [
+      { month: 'Jan', globalAvg: 1085, shapesPrice: 1045, newAvg: 1110, usedAvg: 985 },
+      { month: 'Feb', globalAvg: 1072, shapesPrice: 1032, newAvg: 1102, usedAvg: 972 },
+      { month: 'Mar', globalAvg: 1060, shapesPrice: 1020, newAvg: 1095, usedAvg: 960 },
+      { month: 'Apr', globalAvg: 1052, shapesPrice: 1012, newAvg: 1090, usedAvg: 950 },
+      { month: 'May', globalAvg: 1044, shapesPrice: 1004, newAvg: 1082, usedAvg: 940 },
+      { month: 'Jun', globalAvg: 1035, shapesPrice: 996, newAvg: 1076, usedAvg: 932 },
+      { month: 'Jul', globalAvg: 1028, shapesPrice: 990, newAvg: 1070, usedAvg: 924 },
+      { month: 'Aug', globalAvg: 1020, shapesPrice: 982, newAvg: 1065, usedAvg: 916 },
+      { month: 'Sep', globalAvg: 1012, shapesPrice: 975, newAvg: 1058, usedAvg: 908 },
+      { month: 'Oct', globalAvg: 1006, shapesPrice: 969, newAvg: 1052, usedAvg: 900 },
+      { month: 'Nov', globalAvg: 1001, shapesPrice: 964, newAvg: 1048, usedAvg: 895 },
+      { month: 'Dec', globalAvg: 995, shapesPrice: 960, newAvg: 1045, usedAvg: 890 },
+    ],
+  },
+  {
+    id: 'trk_macbook_pro_14',
+    name: 'MacBook Pro 14" M4 Pro',
+    brand: 'Apple',
+    category: 'MacBooks',
+    msrp: 1999,
+    newPriceUsd: 1940,
+    usedPriceUsd: 1710,
+    shapesVerifiedPrice: 1840,
+    globalAvgPrice: 1895,
+    change30dPct: -0.9,
+    high52w: 2040,
+    low52w: 1680,
+    storageConfigs: [
+      { label: '512GB', multiplier: 0.88 },
+      { label: '1TB', multiplier: 1.0 },
+      { label: '2TB', multiplier: 1.19 },
+    ],
+    merchantQuotes: [
+      { merchantId: 'shapes_inc', merchantName: 'Shapes Devices', city: 'Zurich · Lagos', priceUsd: 1840, condition: 'Certified Pre-Owned', stock: 'In Stock' },
+      { merchantId: 'volt_grid', merchantName: 'VoltGrid Electronics', city: 'Lagos · London', priceUsd: 1890, condition: 'Brand New', stock: 'Low Stock' },
+    ],
+    resaleEstimates: [
+      { grade: 'Brand New Sealed', pct: 0.92, note: 'AppleCare eligible' },
+      { grade: 'Excellent (<30 Cycles)', pct: 0.84, note: 'Clean XDR panel' },
+      { grade: 'Good', pct: 0.74, note: 'Minor palmrest wear' },
+      { grade: 'Fair', pct: 0.59, note: 'Heavy cycles / scuffs' },
+    ],
+    regions: [
+      { region: 'Lagos / Nigeria', streetAvg: 1865, stockNote: 'Nationwide Crate' },
+      { region: 'North America (US)', streetAvg: 1895, stockNote: 'In Stock' },
+      { region: 'Europe (EU / CH)', streetAvg: 1960, stockNote: 'Zurich Lab' },
+      { region: 'United Kingdom', streetAvg: 1930, stockNote: 'Low Stock' },
+    ],
+    monthlyHistory: [
+      { month: 'Jan', globalAvg: 1990, shapesPrice: 1930, newAvg: 2020, usedAvg: 1805 },
+      { month: 'Feb', globalAvg: 1978, shapesPrice: 1918, newAvg: 2010, usedAvg: 1795 },
+      { month: 'Mar', globalAvg: 1968, shapesPrice: 1906, newAvg: 2000, usedAvg: 1782 },
+      { month: 'Apr', globalAvg: 1955, shapesPrice: 1895, newAvg: 1990, usedAvg: 1770 },
+      { month: 'May', globalAvg: 1945, shapesPrice: 1885, newAvg: 1982, usedAvg: 1762 },
+      { month: 'Jun', globalAvg: 1938, shapesPrice: 1878, newAvg: 1974, usedAvg: 1752 },
+      { month: 'Jul', globalAvg: 1928, shapesPrice: 1870, newAvg: 1968, usedAvg: 1744 },
+      { month: 'Aug', globalAvg: 1920, shapesPrice: 1862, newAvg: 1962, usedAvg: 1738 },
+      { month: 'Sep', globalAvg: 1912, shapesPrice: 1855, newAvg: 1956, usedAvg: 1730 },
+      { month: 'Oct', globalAvg: 1906, shapesPrice: 1848, newAvg: 1950, usedAvg: 1722 },
+      { month: 'Nov', globalAvg: 1900, shapesPrice: 1844, newAvg: 1945, usedAvg: 1715 },
+      { month: 'Dec', globalAvg: 1895, shapesPrice: 1840, newAvg: 1940, usedAvg: 1710 },
+    ],
+  },
   {
     id: 'trk_m11_rangefinder',
     name: 'M-Series Matte Rangefinder + 35mm f/2 ASPH',
     brand: 'Leica / Optics',
     category: 'Cameras',
     msrp: 5600,
+    newPriceUsd: 5450,
+    usedPriceUsd: 4720,
     shapesVerifiedPrice: 4850,
     globalAvgPrice: 5120,
     change30dPct: +1.8,
     high52w: 5450,
     low52w: 4690,
+    storageConfigs: [
+      { label: '64GB Internal', multiplier: 1.0 },
+      { label: '64GB + 256GB SDXC', multiplier: 1.03 },
+    ],
+    merchantQuotes: [
+      { merchantId: 'kibo_optics', merchantName: 'Kibo Optics Studio', city: 'Tokyo · Zurich', priceUsd: 4850, condition: 'Certified Pre-Owned', stock: 'In Stock' },
+      { merchantId: 'shapes_inc', merchantName: 'Shapes Devices', city: 'Zurich · NY', priceUsd: 4920, condition: 'Mint Open-Box', stock: 'Low Stock' },
+    ],
+    resaleEstimates: [
+      { grade: 'Brand New Sealed', pct: 0.95, note: 'Collector box' },
+      { grade: 'Excellent', pct: 0.89, note: 'Low shutter count' },
+      { grade: 'Good', pct: 0.81, note: 'Light brassing' },
+      { grade: 'Fair', pct: 0.68, note: 'Service recommended' },
+    ],
     regions: [
-      { region: 'North America (US)', streetAvg: 5180, stockNote: 'High Collector Demand' },
-      { region: 'Europe (EU / CH)', streetAvg: 4940, stockNote: 'Zurich Lab Direct' },
-      { region: 'United Kingdom', streetAvg: 5090, stockNote: 'Limited Mint Stock' },
-      { region: 'Japan (Tokyo)', streetAvg: 4780, stockNote: 'Favorable FX Spread' },
+      { region: 'North America (US)', streetAvg: 5180, stockNote: 'High Demand' },
+      { region: 'Europe (EU / CH)', streetAvg: 4940, stockNote: 'Zurich Direct' },
+      { region: 'United Kingdom', streetAvg: 5090, stockNote: 'Limited Stock' },
+      { region: 'Japan (Tokyo)', streetAvg: 4780, stockNote: 'FX Spread' },
     ],
     monthlyHistory: [
-      { month: 'Jan', globalAvg: 4920, shapesPrice: 4790 },
-      { month: 'Feb', globalAvg: 4980, shapesPrice: 4810 },
-      { month: 'Mar', globalAvg: 5050, shapesPrice: 4840 },
-      { month: 'Apr', globalAvg: 5190, shapesPrice: 4890 },
-      { month: 'May', globalAvg: 5260, shapesPrice: 4920 },
-      { month: 'Jun', globalAvg: 5340, shapesPrice: 4950 },
-      { month: 'Jul', globalAvg: 5280, shapesPrice: 4900 },
-      { month: 'Aug', globalAvg: 5210, shapesPrice: 4880 },
-      { month: 'Sep', globalAvg: 5150, shapesPrice: 4860 },
-      { month: 'Oct', globalAvg: 5080, shapesPrice: 4830 },
-      { month: 'Nov', globalAvg: 5030, shapesPrice: 4820 },
-      { month: 'Dec', globalAvg: 5120, shapesPrice: 4850 },
+      { month: 'Jan', globalAvg: 4920, shapesPrice: 4790, newAvg: 5380, usedAvg: 4600 },
+      { month: 'Feb', globalAvg: 4980, shapesPrice: 4810, newAvg: 5390, usedAvg: 4620 },
+      { month: 'Mar', globalAvg: 5050, shapesPrice: 4840, newAvg: 5410, usedAvg: 4645 },
+      { month: 'Apr', globalAvg: 5190, shapesPrice: 4890, newAvg: 5450, usedAvg: 4695 },
+      { month: 'May', globalAvg: 5260, shapesPrice: 4920, newAvg: 5480, usedAvg: 4730 },
+      { month: 'Jun', globalAvg: 5340, shapesPrice: 4950, newAvg: 5510, usedAvg: 4770 },
+      { month: 'Jul', globalAvg: 5280, shapesPrice: 4900, newAvg: 5490, usedAvg: 4745 },
+      { month: 'Aug', globalAvg: 5210, shapesPrice: 4880, newAvg: 5475, usedAvg: 4730 },
+      { month: 'Sep', globalAvg: 5150, shapesPrice: 4860, newAvg: 5465, usedAvg: 4715 },
+      { month: 'Oct', globalAvg: 5080, shapesPrice: 4830, newAvg: 5440, usedAvg: 4690 },
+      { month: 'Nov', globalAvg: 5030, shapesPrice: 4820, newAvg: 5435, usedAvg: 4695 },
+      { month: 'Dec', globalAvg: 5120, shapesPrice: 4850, newAvg: 5450, usedAvg: 4720 },
     ],
   },
   {
@@ -436,30 +629,46 @@ export const WORLDWIDE_PRICE_TRACKER: PriceTrackerItem[] = [
     brand: 'Auras Audio',
     category: 'Audio',
     msrp: 799,
+    newPriceUsd: 765,
+    usedPriceUsd: 615,
     shapesVerifiedPrice: 680,
     globalAvgPrice: 725,
     change30dPct: -2.4,
     high52w: 799,
     low52w: 655,
+    storageConfigs: [
+      { label: 'Standard', multiplier: 1.0 },
+      { label: 'With Balanced Cable', multiplier: 1.08 },
+    ],
+    merchantQuotes: [
+      { merchantId: 'shapes_inc', merchantName: 'Shapes Devices', city: 'Zurich · NY', priceUsd: 680, condition: 'Mint Open-Box', stock: 'In Stock' },
+      { merchantId: 'kibo_optics', merchantName: 'Kibo Optics Studio', city: 'Tokyo', priceUsd: 705, condition: 'Brand New', stock: 'In Stock' },
+    ],
+    resaleEstimates: [
+      { grade: 'Brand New Sealed', pct: 0.9, note: 'Unopened' },
+      { grade: 'Excellent', pct: 0.8, note: 'Clean earpads' },
+      { grade: 'Good', pct: 0.7, note: 'Pad wear' },
+      { grade: 'Fair', pct: 0.55, note: 'Scuffs / cable missing' },
+    ],
     regions: [
-      { region: 'North America (US)', streetAvg: 735, stockNote: 'Open-Box Widely Traded' },
-      { region: 'Europe (EU / CH)', streetAvg: 710, stockNote: 'In Stock Zurich' },
-      { region: 'United Kingdom', streetAvg: 740, stockNote: 'London Showroom Ready' },
-      { region: 'Japan (Tokyo)', streetAvg: 695, stockNote: 'Stable Retail Parity' },
+      { region: 'North America (US)', streetAvg: 735, stockNote: 'Widely Traded' },
+      { region: 'Europe (EU / CH)', streetAvg: 710, stockNote: 'In Stock' },
+      { region: 'United Kingdom', streetAvg: 740, stockNote: 'Ready' },
+      { region: 'Japan (Tokyo)', streetAvg: 695, stockNote: 'Retail Parity' },
     ],
     monthlyHistory: [
-      { month: 'Jan', globalAvg: 790, shapesPrice: 740 },
-      { month: 'Feb', globalAvg: 780, shapesPrice: 730 },
-      { month: 'Mar', globalAvg: 775, shapesPrice: 725 },
-      { month: 'Apr', globalAvg: 760, shapesPrice: 715 },
-      { month: 'May', globalAvg: 752, shapesPrice: 710 },
-      { month: 'Jun', globalAvg: 745, shapesPrice: 700 },
-      { month: 'Jul', globalAvg: 748, shapesPrice: 695 },
-      { month: 'Aug', globalAvg: 738, shapesPrice: 690 },
-      { month: 'Sep', globalAvg: 730, shapesPrice: 688 },
-      { month: 'Oct', globalAvg: 742, shapesPrice: 692 },
-      { month: 'Nov', globalAvg: 743, shapesPrice: 685 },
-      { month: 'Dec', globalAvg: 725, shapesPrice: 680 },
+      { month: 'Jan', globalAvg: 790, shapesPrice: 740, newAvg: 799, usedAvg: 675 },
+      { month: 'Feb', globalAvg: 780, shapesPrice: 730, newAvg: 795, usedAvg: 668 },
+      { month: 'Mar', globalAvg: 775, shapesPrice: 725, newAvg: 790, usedAvg: 660 },
+      { month: 'Apr', globalAvg: 760, shapesPrice: 715, newAvg: 785, usedAvg: 652 },
+      { month: 'May', globalAvg: 752, shapesPrice: 710, newAvg: 780, usedAvg: 646 },
+      { month: 'Jun', globalAvg: 745, shapesPrice: 700, newAvg: 778, usedAvg: 638 },
+      { month: 'Jul', globalAvg: 748, shapesPrice: 695, newAvg: 776, usedAvg: 634 },
+      { month: 'Aug', globalAvg: 738, shapesPrice: 690, newAvg: 774, usedAvg: 628 },
+      { month: 'Sep', globalAvg: 730, shapesPrice: 688, newAvg: 772, usedAvg: 624 },
+      { month: 'Oct', globalAvg: 742, shapesPrice: 692, newAvg: 770, usedAvg: 622 },
+      { month: 'Nov', globalAvg: 743, shapesPrice: 685, newAvg: 768, usedAvg: 618 },
+      { month: 'Dec', globalAvg: 725, shapesPrice: 680, newAvg: 765, usedAvg: 615 },
     ],
   },
   {
@@ -468,94 +677,45 @@ export const WORLDWIDE_PRICE_TRACKER: PriceTrackerItem[] = [
     brand: 'Monolith Input',
     category: 'Keyboards',
     msrp: 420,
+    newPriceUsd: 390,
+    usedPriceUsd: 315,
     shapesVerifiedPrice: 390,
     globalAvgPrice: 418,
     change30dPct: +0.9,
     high52w: 465,
     low52w: 365,
+    storageConfigs: [
+      { label: 'Barebones', multiplier: 0.82 },
+      { label: 'Built + Brass Plate', multiplier: 1.0 },
+    ],
+    merchantQuotes: [
+      { merchantId: 'shapes_inc', merchantName: 'Shapes Devices', city: 'Tokyo · NY', priceUsd: 390, condition: 'Brand New', stock: 'In Stock' },
+    ],
+    resaleEstimates: [
+      { grade: 'Brand New Sealed', pct: 0.92, note: 'Unbuilt kit' },
+      { grade: 'Excellent', pct: 0.83, note: 'Lubed stabilizers' },
+      { grade: 'Good', pct: 0.72, note: 'Light shine' },
+      { grade: 'Fair', pct: 0.56, note: 'Anodizing nicks' },
+    ],
     regions: [
-      { region: 'North America (US)', streetAvg: 425, stockNote: 'Aftermarket Brass Plate' },
-      { region: 'Europe (EU / CH)', streetAvg: 412, stockNote: 'ISO/ANSI Available' },
-      { region: 'United Kingdom', streetAvg: 430, stockNote: 'Low Batch Supply' },
-      { region: 'Japan (Tokyo)', streetAvg: 395, stockNote: 'Shapes Tokyo Tuned' },
+      { region: 'North America (US)', streetAvg: 425, stockNote: 'Brass Plate' },
+      { region: 'Europe (EU / CH)', streetAvg: 412, stockNote: 'ISO/ANSI' },
+      { region: 'United Kingdom', streetAvg: 430, stockNote: 'Low Batch' },
+      { region: 'Japan (Tokyo)', streetAvg: 395, stockNote: 'Tuned' },
     ],
     monthlyHistory: [
-      { month: 'Jan', globalAvg: 445, shapesPrice: 410 },
-      { month: 'Feb', globalAvg: 440, shapesPrice: 405 },
-      { month: 'Mar', globalAvg: 432, shapesPrice: 400 },
-      { month: 'Apr', globalAvg: 425, shapesPrice: 398 },
-      { month: 'May', globalAvg: 420, shapesPrice: 395 },
-      { month: 'Jun', globalAvg: 408, shapesPrice: 388 },
-      { month: 'Jul', globalAvg: 402, shapesPrice: 385 },
-      { month: 'Aug', globalAvg: 410, shapesPrice: 389 },
-      { month: 'Sep', globalAvg: 412, shapesPrice: 390 },
-      { month: 'Oct', globalAvg: 415, shapesPrice: 392 },
-      { month: 'Nov', globalAvg: 414, shapesPrice: 388 },
-      { month: 'Dec', globalAvg: 418, shapesPrice: 390 },
-    ],
-  },
-  {
-    id: 'trk_kronos_ti',
-    name: 'Kronos Grade-5 Titanium Sapphire Smartwatch',
-    brand: 'Kronos Lab',
-    category: 'Wearables',
-    msrp: 699,
-    shapesVerifiedPrice: 540,
-    globalAvgPrice: 575,
-    change30dPct: -3.1,
-    high52w: 685,
-    low52w: 525,
-    regions: [
-      { region: 'North America (US)', streetAvg: 580, stockNote: 'High Trade-In Volume' },
-      { region: 'Europe (EU / CH)', streetAvg: 565, stockNote: 'Ultrasonic Cleaned' },
-      { region: 'United Kingdom', streetAvg: 590, stockNote: 'Normal Stock' },
-      { region: 'Japan (Tokyo)', streetAvg: 560, stockNote: 'Strong Grade-A Supply' },
-    ],
-    monthlyHistory: [
-      { month: 'Jan', globalAvg: 675, shapesPrice: 625 },
-      { month: 'Feb', globalAvg: 660, shapesPrice: 610 },
-      { month: 'Mar', globalAvg: 648, shapesPrice: 598 },
-      { month: 'Apr', globalAvg: 635, shapesPrice: 590 },
-      { month: 'May', globalAvg: 622, shapesPrice: 582 },
-      { month: 'Jun', globalAvg: 615, shapesPrice: 575 },
-      { month: 'Jul', globalAvg: 604, shapesPrice: 565 },
-      { month: 'Aug', globalAvg: 598, shapesPrice: 560 },
-      { month: 'Sep', globalAvg: 592, shapesPrice: 555 },
-      { month: 'Oct', globalAvg: 588, shapesPrice: 548 },
-      { month: 'Nov', globalAvg: 593, shapesPrice: 545 },
-      { month: 'Dec', globalAvg: 575, shapesPrice: 540 },
-    ],
-  },
-  {
-    id: 'trk_slate_handheld',
-    name: 'Anodized Slate Handheld 120Hz OLED',
-    brand: 'Frame Pocket',
-    category: 'Handhelds',
-    msrp: 549,
-    shapesVerifiedPrice: 445,
-    globalAvgPrice: 472,
-    change30dPct: -1.5,
-    high52w: 549,
-    low52w: 430,
-    regions: [
-      { region: 'North America (US)', streetAvg: 478, stockNote: 'High Demand' },
-      { region: 'Europe (EU / CH)', streetAvg: 470, stockNote: 'VAT-Included Street Avg' },
-      { region: 'United Kingdom', streetAvg: 485, stockNote: 'Normal Supply' },
-      { region: 'Japan (Tokyo)', streetAvg: 455, stockNote: 'Workshop Tested' },
-    ],
-    monthlyHistory: [
-      { month: 'Jan', globalAvg: 540, shapesPrice: 495 },
-      { month: 'Feb', globalAvg: 532, shapesPrice: 490 },
-      { month: 'Mar', globalAvg: 525, shapesPrice: 482 },
-      { month: 'Apr', globalAvg: 515, shapesPrice: 476 },
-      { month: 'May', globalAvg: 505, shapesPrice: 470 },
-      { month: 'Jun', globalAvg: 498, shapesPrice: 465 },
-      { month: 'Jul', globalAvg: 492, shapesPrice: 460 },
-      { month: 'Aug', globalAvg: 488, shapesPrice: 456 },
-      { month: 'Sep', globalAvg: 484, shapesPrice: 452 },
-      { month: 'Oct', globalAvg: 480, shapesPrice: 450 },
-      { month: 'Nov', globalAvg: 479, shapesPrice: 448 },
-      { month: 'Dec', globalAvg: 472, shapesPrice: 445 },
+      { month: 'Jan', globalAvg: 445, shapesPrice: 410, newAvg: 420, usedAvg: 345 },
+      { month: 'Feb', globalAvg: 440, shapesPrice: 405, newAvg: 418, usedAvg: 340 },
+      { month: 'Mar', globalAvg: 432, shapesPrice: 400, newAvg: 415, usedAvg: 334 },
+      { month: 'Apr', globalAvg: 425, shapesPrice: 398, newAvg: 410, usedAvg: 329 },
+      { month: 'May', globalAvg: 420, shapesPrice: 395, newAvg: 408, usedAvg: 325 },
+      { month: 'Jun', globalAvg: 408, shapesPrice: 388, newAvg: 404, usedAvg: 320 },
+      { month: 'Jul', globalAvg: 402, shapesPrice: 385, newAvg: 400, usedAvg: 316 },
+      { month: 'Aug', globalAvg: 410, shapesPrice: 389, newAvg: 398, usedAvg: 318 },
+      { month: 'Sep', globalAvg: 412, shapesPrice: 390, newAvg: 396, usedAvg: 318 },
+      { month: 'Oct', globalAvg: 415, shapesPrice: 392, newAvg: 394, usedAvg: 316 },
+      { month: 'Nov', globalAvg: 414, shapesPrice: 388, newAvg: 392, usedAvg: 315 },
+      { month: 'Dec', globalAvg: 418, shapesPrice: 390, newAvg: 390, usedAvg: 315 },
     ],
   },
 ];

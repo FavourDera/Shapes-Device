@@ -16,6 +16,7 @@ import {
   type GadgetPost,
   type GadgetReel,
   type MarketTab,
+  type SharePayload,
 } from '../types/marketplace';
 import { SafeImage } from './SafeImage';
 import { ASSET_IMAGES } from '../data/catalogSeeds';
@@ -31,6 +32,7 @@ interface FeedViewProps {
   heroPage?: CmsPageContent['hero'];
   likedPostIds: Record<string, boolean>;
   bagPostIds: string[];
+  isSignedIn: boolean;
   density: 'comfortable' | 'compact';
   onToggleLike: (post: GadgetPost) => void;
   onToggleBag: (postId: string) => void;
@@ -38,6 +40,8 @@ interface FeedViewProps {
   onOpenMerchantStore: (merchantId: string) => void;
   onGoToSell: () => void;
   onGoToReels: (startIndex?: number) => void;
+  onRequireSignIn: (reason: string) => void;
+  onShareItem: (payload: SharePayload) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -56,6 +60,7 @@ export function FeedView({
   heroPage,
   likedPostIds,
   bagPostIds,
+  isSignedIn,
   density,
   onToggleLike,
   onToggleBag,
@@ -63,7 +68,9 @@ export function FeedView({
   onOpenMerchantStore,
   onGoToSell,
   onGoToReels,
-  onNotify,
+  onRequireSignIn,
+  onShareItem,
+  onNotify: _onNotify,
 }: FeedViewProps) {
   const [visibleCycles, setVisibleCycles] = useState(2);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -96,21 +103,26 @@ export function FeedView({
   };
 
   const handleShare = (post: GadgetPost) => {
-    if (navigator.clipboard) {
-      void navigator.clipboard.writeText(`${window.location.origin}/?post=${post.id}`);
+    if (!isSignedIn) {
+      onRequireSignIn('Sign in to share listings to other platforms.');
+      return;
     }
-    onNotify(`Link copied for ${post.title}.`);
+    onShareItem({
+      title: post.title,
+      text: post.caption,
+      url: `${window.location.origin}/?post=${post.id}`,
+      price: post.price,
+      merchantName: post.merchantName,
+      imageUrl: post.imageUrl,
+    });
   };
 
   const isCompact = density === 'compact';
 
   const heroTitle =
-    heroPage?.title || 'Discover Shapes Devices inspected gadgets. Sell yours through our studio.';
-  const heroSubtitle =
-    heroPage?.subtitle ||
-    'Every post and reel on Shapes is calibrated and published directly by Shapes Devices. Browse devices and accessories, track couriers on live maps, or submit your gear for appraisal and relisting.';
+    heroPage?.title || 'Verified Gadget Dealers. Nationwide.';
   const heroBadge =
-    heroPage?.badge || 'Verified Stores Only · Shapes Devices Single-Merchant Guarantee';
+    heroPage?.badge || 'Verified Merchants Only';
   const heroImageUrl = heroPage?.imageUrl || ASSET_IMAGES.camera;
 
   // Alternating Square Feed -> Slim Reel stream for Market section
@@ -227,7 +239,13 @@ export function FeedView({
           <div className="flex items-center gap-2 sm:gap-3">
             <button
               type="button"
-              onClick={() => onToggleLike(post)}
+              onClick={() => {
+                if (!isSignedIn) {
+                  onRequireSignIn('Sign in to like merchant posts.');
+                  return;
+                }
+                onToggleLike(post);
+              }}
               aria-label={`Like ${post.title}`}
               className={`inline-flex items-center gap-1.5 text-xs font-medium transition-colors py-1.5 px-1.5 rounded ${
                 liked
@@ -262,7 +280,13 @@ export function FeedView({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => onToggleBag(post.id)}
+              onClick={() => {
+                if (!isSignedIn) {
+                  onRequireSignIn('Sign in to save items to your bag.');
+                  return;
+                }
+                onToggleBag(post.id);
+              }}
               aria-label={`Save ${post.title} to bag`}
               className={`p-2 rounded-lg border transition-colors ${
                 inBag
@@ -315,9 +339,6 @@ export function FeedView({
               <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#141413] dark:text-[#F4F4F0] leading-[1.1] max-w-3xl">
                 {heroTitle}
               </h1>
-              <p className="text-sm sm:text-[15px] text-[#686763] dark:text-[#A1A19B] leading-relaxed max-w-2xl">
-                {heroSubtitle}
-              </p>
             </div>
 
             <div className="px-5 sm:px-8 pb-5 sm:pb-8 pt-1 flex flex-wrap items-center gap-3">
@@ -343,14 +364,9 @@ export function FeedView({
           {reels.length > 0 && (
             <section aria-label="Shapes Devices product reels" className="space-y-3">
               <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-lg sm:text-xl font-semibold text-[#141413] dark:text-[#F4F4F0]">
-                    Available Product Reels
-                  </h2>
-                  <p className="text-xs text-[#686763] dark:text-[#A1A19B]">
-                    Watch Shapes Devices hardware checks and tap any reel to open full-screen video.
-                  </p>
-                </div>
+                <h2 className="font-display text-lg sm:text-xl font-semibold text-[#141413] dark:text-[#F4F4F0]">
+                  Product Reels
+                </h2>
                 <button
                   type="button"
                   onClick={() => onGoToReels(0)}
@@ -410,14 +426,9 @@ export function FeedView({
           {/* Square Wireframe Feeds Grid */}
           <section className="space-y-6">
             <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-[#E4E4E0] dark:border-[#2A2A27] pb-4">
-              <div>
-                <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#141413] dark:text-[#F4F4F0]">
-                  Shapes Devices Hardware Feed
-                </h2>
-                <p className="text-sm text-[#686763] dark:text-[#A1A19B]">
-                  Read lab breakdowns, inspect serial calibration notes, and reserve verified stock.
-                </p>
-              </div>
+              <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#141413] dark:text-[#F4F4F0]">
+                Live Listings
+              </h2>
               <span className="font-mono text-xs text-[#686763] dark:text-[#A1A19B] tabular-nums">
                 {posts.length} {posts.length === 1 ? 'listing' : 'listings'}
               </span>

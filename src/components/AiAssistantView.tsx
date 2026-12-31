@@ -1,26 +1,49 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Calculator,
+  CheckCircle2,
   Compass,
   FileText,
   MapPin,
   RotateCcw,
+  Search,
   Send,
   Tag,
   TrendingUp,
 } from 'lucide-react';
-import type { AiChatTurn } from '../hooks/useShapesAi';
-import type { GadgetPost } from '../types/marketplace';
+import type { AiChatTurn, SuggestedGadgetRequest } from '../hooks/useShapesAi';
+import type { ActiveView, CurrencyCode, GadgetPost } from '../types/marketplace';
 
 interface AiAssistantViewProps {
   posts: GadgetPost[];
   turns: AiChatTurn[];
   loading: boolean;
+  isSignedIn: boolean;
+  busyAction: string | null;
   onSendPrompt: (promptText: string, posts: GadgetPost[]) => Promise<void>;
+  onSubmitGadgetRequest: (input: {
+    modelTitle: string;
+    category: string;
+    storage: string;
+    condition: string;
+    budget: number;
+    currency: CurrencyCode;
+    deliveryCity: string;
+    notes?: string;
+  }) => Promise<string | null>;
+  onMarkSuggestionSubmitted: (turnId: string, requestId: string) => void;
+  onRequireSignIn: (reason: string) => void;
+  onNavigate: (view: ActiveView) => void;
   onClearChat: () => void;
 }
 
 const IN_CHAT_WORKFLOWS = [
+  {
+    label: 'Request a Gadget',
+    icon: Search,
+    prompt:
+      'I want to submit a Gadget Request so verified merchants send me offers. Ask me for model, storage, condition, budget, currency (₦ or $), and delivery city.',
+  },
   {
     label: 'Delivery Schedule',
     icon: MapPin,
@@ -55,12 +78,12 @@ const IN_CHAT_WORKFLOWS = [
 
 const QUICK_TIPS = [
   {
-    label: 'Shop locations in Lagos & worldwide',
-    prompt: 'What are Shapes Devices shop locations in Lagos and worldwide, with opening hours?',
+    label: 'Request iPhone 15 Pro 256GB · ₦850,000',
+    prompt: 'Request iPhone 15 Pro, 256GB, Excellent condition, budget ₦850,000, deliver to Nsukka.',
   },
   {
-    label: 'Device swapping policy',
-    prompt: 'Explain Shapes Devices device swapping policy and how Activation Lock is handled.',
+    label: 'Shop locations in Lagos & worldwide',
+    prompt: 'What are Shapes Devices shop locations in Lagos and worldwide, with opening hours?',
   },
   {
     label: 'Live in-stock price list',
@@ -76,7 +99,13 @@ export function AiAssistantView({
   posts,
   turns,
   loading,
+  isSignedIn,
+  busyAction,
   onSendPrompt,
+  onSubmitGadgetRequest,
+  onMarkSuggestionSubmitted,
+  onRequireSignIn,
+  onNavigate,
   onClearChat,
 }: AiAssistantViewProps) {
   const [input, setInput] = useState('');
@@ -104,6 +133,17 @@ export function AiAssistantView({
     if (!clean || loading) return;
     setInput('');
     void onSendPrompt(clean, posts);
+  };
+
+  const handleConfirmAiRequest = async (turnId: string, req: SuggestedGadgetRequest) => {
+    if (!isSignedIn) {
+      onRequireSignIn(`Sign in to broadcast your ${req.modelTitle} request to verified merchants.`);
+      return;
+    }
+    const id = await onSubmitGadgetRequest(req);
+    if (id) {
+      onMarkSuggestionSubmitted(turnId, id);
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -196,6 +236,54 @@ export function AiAssistantView({
                 >
                   {turn.text}
                 </div>
+                {turn.suggestedRequest && (
+                  <div className="mt-2 w-full max-w-sm bg-white dark:bg-[#191918] border border-[#E4E4E0] dark:border-[#2A2A27] rounded-xl p-3.5 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-mono text-[10px] uppercase tracking-wider text-[#D94E28]">
+                          Gadget Request Ready
+                        </p>
+                        <p className="font-display text-sm font-bold text-[#141413] dark:text-[#F4F4F0]">
+                          {turn.suggestedRequest.modelTitle}
+                        </p>
+                      </div>
+                      <span className="font-mono text-xs font-bold tabular-nums text-[#141413] dark:text-[#F4F4F0] shrink-0">
+                        {turn.suggestedRequest.currency === 'NGN' ? '₦' : '$'}
+                        {Math.round(turn.suggestedRequest.budget).toLocaleString()}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#686763] dark:text-[#A1A19B]">
+                      {turn.suggestedRequest.storage} · {turn.suggestedRequest.condition} ·{' '}
+                      {turn.suggestedRequest.deliveryCity}
+                    </p>
+                    {turn.submittedRequestId ? (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('request_gadget')}
+                        className="w-full inline-flex items-center justify-center gap-1.5 py-2 text-xs font-semibold bg-[#141413] dark:bg-[#F4F4F0] text-white dark:text-[#141413] rounded-lg"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#D94E28]" />
+                        <span>Submitted · View Merchant Offers</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busyAction === 'gadgetRequest'}
+                        onClick={() =>
+                          void handleConfirmAiRequest(turn.id, turn.suggestedRequest!)
+                        }
+                        className="w-full inline-flex items-center justify-center gap-1.5 py-2 text-xs font-semibold bg-[#D94E28] text-white rounded-lg hover:bg-[#BF411F] disabled:opacity-50"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>
+                          {busyAction === 'gadgetRequest'
+                            ? 'Broadcasting...'
+                            : 'Broadcast Request to Merchants'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}

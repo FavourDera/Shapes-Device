@@ -11,6 +11,11 @@
         "photoURL": { "type": "string", "maxLength": 500 },
         "role": { "type": "string", "enum": ["customer", "merchant", "admin"] },
         "merchantId": { "type": "string", "maxLength": 128 },
+        "referredByCode": { "type": "string", "maxLength": 40 },
+        "referredByUid": { "type": "string", "maxLength": 128 },
+        "referredByName": { "type": "string", "maxLength": 80 },
+        "referredByMerchantId": { "type": "string", "maxLength": 128 },
+        "referralChain": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -32,9 +37,44 @@
         "turnaroundDays": { "type": "number" },
         "status": { "type": "string", "enum": ["verified", "suspended"] },
         "listingsCount": { "type": "number" },
+        "logoText": { "type": "string", "maxLength": 8 },
+        "accentColor": { "type": "string", "maxLength": 24 },
+        "legalName": { "type": "string", "maxLength": 100 },
+        "founded": { "type": "string", "maxLength": 20 },
+        "headquarters": { "type": "string", "maxLength": 120 },
+        "supportEmail": { "type": "string", "maxLength": 120 },
+        "warranty": { "type": "string", "maxLength": 300 },
+        "returnPolicy": { "type": "string", "maxLength": 300 },
+        "consignmentTerms": { "type": "string", "maxLength": 300 },
+        "referredByCode": { "type": "string", "maxLength": 40 },
+        "referredByUid": { "type": "string", "maxLength": 128 },
+        "referredByName": { "type": "string", "maxLength": 80 },
+        "referredByMerchantId": { "type": "string", "maxLength": 128 },
+        "referralChain": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "ownerUid", "storeName", "handle", "city", "specialty", "bio", "commissionRate", "turnaroundDays", "status", "listingsCount", "createdAt"]
+    },
+    "ReferralCode": {
+      "title": "ReferralCode",
+      "description": "Single-use traceable verification code issued by verified merchants or admins to upgrade customer accounts to merchants.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 8, "maxLength": 40, "pattern": "^[A-Z0-9_\\-]+$" },
+        "issuerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "issuerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "issuerMerchantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "issuerStoreName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["active", "redeemed", "revoked"] },
+        "note": { "type": "string", "maxLength": 160 },
+        "redeemedByUid": { "type": "string", "maxLength": 128 },
+        "redeemedByName": { "type": "string", "maxLength": 80 },
+        "redeemedMerchantId": { "type": "string", "maxLength": 128 },
+        "redeemedStoreName": { "type": "string", "maxLength": 80 },
+        "redeemedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "issuerUid", "issuerName", "issuerMerchantId", "issuerStoreName", "status", "createdAt"]
     },
     "Post": {
       "title": "Post",
@@ -228,6 +268,94 @@
       },
       "required": ["id", "buyerUid", "buyerName", "merchantId", "merchantOwnerUid", "merchantName", "postId", "itemTitle", "itemImageUrl", "price", "shippingCity", "status", "createdAt", "updatedAt"]
     },
+    "GadgetRequest": {
+      "title": "GadgetRequest",
+      "description": "Customer demand request circulated to relevant verified merchants for competitive offers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "modelTitle": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 40 },
+        "storage": { "type": "string", "maxLength": 40 },
+        "condition": { "type": "string", "maxLength": 40 },
+        "budget": { "type": "number" },
+        "currency": { "type": "string", "enum": ["NGN", "USD"] },
+        "deliveryCity": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["open", "offer_accepted", "closed"] },
+        "acceptedOfferId": { "type": "string", "maxLength": 128 },
+        "offersCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "customerUid", "customerName", "modelTitle", "category", "storage", "condition", "budget", "currency", "deliveryCity", "status", "offersCount", "createdAt", "updatedAt"]
+    },
+    "GadgetOffer": {
+      "title": "GadgetOffer",
+      "description": "Competitive offer submitted by a verified merchant in response to a customer GadgetRequest.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "merchantCity": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "price": { "type": "number" },
+        "currency": { "type": "string", "enum": ["NGN", "USD"] },
+        "condition": { "type": "string", "maxLength": 40 },
+        "deliveryEta": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "warrantyNote": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "requestId", "merchantId", "merchantOwnerUid", "merchantName", "merchantCity", "price", "currency", "condition", "deliveryEta", "message", "status", "createdAt"]
+    },
+    "MerchantEnquiry": {
+      "title": "MerchantEnquiry",
+      "description": "Direct customer enquiry or clickable price-list request routed to a specific verified merchant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "merchantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "source": { "type": "string", "enum": ["price_list", "storefront", "product"] },
+        "itemCategory": { "type": "string", "maxLength": 40 },
+        "itemModel": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "itemSpec": { "type": "string", "maxLength": 120 },
+        "itemPrice": { "type": "number" },
+        "currency": { "type": "string", "enum": ["NGN", "USD"] },
+        "deliveryCity": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["new", "contacted", "offer_sent", "won", "closed"] },
+        "merchantReply": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "customerUid", "customerName", "merchantId", "merchantOwnerUid", "merchantName", "source", "itemModel", "currency", "deliveryCity", "message", "status", "createdAt", "updatedAt"]
+    },
+    "MerchantReview": {
+      "title": "MerchantReview",
+      "description": "Public star rating and review left by an authenticated customer on a merchant storefront.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "verifiedBuyer": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "merchantId", "authorUid", "authorName", "rating", "comment", "createdAt"]
+    },
     "SeedMeta": {
       "title": "SeedMeta",
       "description": "Idempotent initialization flag for initial store catalog.",
@@ -248,6 +376,14 @@
     "/merchants/{merchantId}": {
       "schema": { "$ref": "#/entities/Merchant" },
       "description": "Public verified store profiles."
+    },
+    "/merchants/{merchantId}/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/MerchantReview" },
+      "description": "Customer ratings and reviews on verified merchant storefronts."
+    },
+    "/referralCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/ReferralCode" },
+      "description": "Traceable single-use merchant verification referral codes."
     },
     "/posts/{postId}": {
       "schema": { "$ref": "#/entities/Post" },
@@ -288,6 +424,18 @@
     "/sellRequests/{requestId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/SellMessage" },
       "description": "Direct messages between customer and merchant for a sell request."
+    },
+    "/gadgetRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/GadgetRequest" },
+      "description": "Customer Request a Gadget demand listings circulated to merchants."
+    },
+    "/gadgetRequests/{requestId}/offers/{offerId}": {
+      "schema": { "$ref": "#/entities/GadgetOffer" },
+      "description": "Merchant offers submitted in response to a customer gadget request."
+    },
+    "/merchantEnquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/MerchantEnquiry" },
+      "description": "Direct customer enquiries and clickable price-list requests routed to a merchant."
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },

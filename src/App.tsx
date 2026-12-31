@@ -21,6 +21,7 @@ import { ProductViewerView, type StoreSubpage } from './components/ProductViewer
 import { NewsView } from './components/NewsView';
 import { DeliveryView } from './components/DeliveryView';
 import { PriceTrackerView } from './components/PriceTrackerView';
+import { RequestGadgetView } from './components/RequestGadgetView';
 import { CalculatorView } from './components/CalculatorView';
 import { TrackingView } from './components/TrackingView';
 import { AiAssistantView } from './components/AiAssistantView';
@@ -29,6 +30,8 @@ import { StoresView } from './components/StoresView';
 import { MerchantStudioView } from './components/MerchantStudioView';
 import { ProfileView } from './components/ProfileView';
 import { BagDrawer } from './components/BagDrawer';
+import { SignInModal } from './components/SignInModal';
+import { ShareSheetModal } from './components/ShareSheetModal';
 import { AdminLoginView, type AdminIdentity } from './components/AdminLoginView';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { useMarketplace } from './hooks/useMarketplace';
@@ -44,6 +47,7 @@ import type {
   GadgetReel,
   MarketTab,
   SellPrefill,
+  SharePayload,
 } from './types/marketplace';
 
 interface PublicCmsPayload {
@@ -120,8 +124,14 @@ function ShapesShell() {
   const [searchExpanded, setSearchExpanded] = useState(false);
   const [sellPrefill, setSellPrefill] = useState<SellPrefill | null>(null);
   const [bagOpen, setBagOpen] = useState(false);
+  const [signInModalReason, setSignInModalReason] = useState<string | null>(null);
+  const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const requireSignIn = useCallback((reason: string) => {
+    setSignInModalReason(reason);
+  }, []);
 
   const shapesAi = useShapesAi(route === '/' && activeView === 'ai');
 
@@ -446,12 +456,20 @@ function ShapesShell() {
       {isReelsMode ? (
         <ReelsView
           reels={filteredReels}
+          posts={combinedPosts}
+          merchants={mp.merchants}
           initialIndex={reelStartIndex}
           likedReelIds={mp.likedReelIds}
           hasUnreadAi={shapesAi.hasUnreadAi}
+          isSignedIn={Boolean(mp.firebaseUser)}
+          defaultCity={prefs.defaultCity}
           onToggleLike={(r) => void mp.toggleReelLike(r)}
           onNavigate={handleNavigate}
           onInspectProduct={handleInspectReelProduct}
+          onOpenMerchantStore={(merchantId) => openMerchantStore(merchantId, 'channel')}
+          onShareItem={setSharePayload}
+          onRequireSignIn={requireSignIn}
+          onReservePost={mp.placeOrder}
           onSearchFromReels={() => {
             setActiveView('feed');
             openSearch();
@@ -469,12 +487,21 @@ function ShapesShell() {
               bagCount={mp.bagPostIds.length}
               customerRequests={mp.customerRequests}
               customerOrders={mp.customerOrders}
+              merchants={mp.merchants}
+              ownedMerchants={mp.ownedMerchants}
+              referralCodes={mp.referralCodes}
+              busyAction={mp.busyAction}
               onSignIn={() => void mp.signInWithGoogle()}
               onSignOut={mp.signOutUser}
               onUpdateDisplayName={mp.updateDisplayName}
               onUpdateOrderStatus={mp.updateOrderStatus}
+              onGenerateReferralCode={mp.generateReferralCode}
+              onRevokeReferralCode={mp.revokeReferralCode}
+              onRedeemReferralCode={mp.redeemReferralCodeAndUpgrade}
+              onOpenMerchantStore={(merchantId) => openMerchantStore(merchantId, 'channel')}
               onNavigate={handleNavigate}
               onOpenBag={() => setBagOpen(true)}
+              onNotify={mp.notify}
             />
           )}
 
@@ -490,6 +517,7 @@ function ShapesShell() {
               heroPage={cmsData.pages?.hero}
               likedPostIds={mp.likedPostIds}
               bagPostIds={mp.bagPostIds}
+              isSignedIn={Boolean(mp.firebaseUser)}
               density={prefs.density}
               onToggleLike={(p) => void mp.togglePostLike(p)}
               onToggleBag={mp.toggleBagItem}
@@ -505,6 +533,8 @@ function ShapesShell() {
                 setReelStartIndex(startIdx);
                 setActiveView('reels');
               }}
+              onRequireSignIn={requireSignIn}
+              onShareItem={setSharePayload}
               onNotify={mp.notify}
             />
           )}
@@ -541,6 +571,8 @@ function ShapesShell() {
               onSubscribeMessages={mp.subscribeSellMessages}
               onSendMessage={mp.sendSellMessage}
               onRespondOffer={mp.customerRespondToOffer}
+              onRequireSignIn={requireSignIn}
+              onShareItem={setSharePayload}
               onNotify={mp.notify}
             />
           )}
@@ -562,7 +594,32 @@ function ShapesShell() {
           )}
 
           {activeView === 'price_tracker' && (
-            <PriceTrackerView searchQuery={searchQuery} onNavigate={handleNavigate} />
+            <PriceTrackerView
+              searchQuery={searchQuery}
+              onNavigate={handleNavigate}
+              onOpenMerchantStore={(merchantId) => openMerchantStore(merchantId, 'channel')}
+            />
+          )}
+
+          {activeView === 'request_gadget' && (
+            <RequestGadgetView
+              requests={mp.gadgetRequests}
+              localOffers={mp.localOffers}
+              merchants={mp.merchants}
+              ownedMerchants={mp.ownedMerchants}
+              isSignedIn={Boolean(mp.firebaseUser)}
+              isMerchantActive={mp.isMerchantActive}
+              currentUid={mp.firebaseUser?.uid || null}
+              defaultCity={prefs.defaultCity}
+              busyAction={mp.busyAction}
+              onSubmitRequest={mp.submitGadgetRequest}
+              onSubscribeOffers={mp.subscribeRequestOffers}
+              onSubmitOffer={mp.submitGadgetOffer}
+              onAcceptOffer={mp.acceptGadgetOffer}
+              onOpenMerchantStore={(merchantId) => openMerchantStore(merchantId, 'channel')}
+              onRequireSignIn={requireSignIn}
+              onNavigate={handleNavigate}
+            />
           )}
 
           {activeView === 'calculator' && (
@@ -583,7 +640,13 @@ function ShapesShell() {
               posts={combinedPosts}
               turns={shapesAi.turns}
               loading={shapesAi.loading}
+              isSignedIn={Boolean(mp.firebaseUser)}
+              busyAction={mp.busyAction}
               onSendPrompt={shapesAi.sendPrompt}
+              onSubmitGadgetRequest={mp.submitGadgetRequest}
+              onMarkSuggestionSubmitted={shapesAi.markSuggestionSubmitted}
+              onRequireSignIn={requireSignIn}
+              onNavigate={handleNavigate}
               onClearChat={shapesAi.clearChat}
             />
           )}
@@ -600,6 +663,7 @@ function ShapesShell() {
               sellPrefill={sellPrefill}
               customerRequests={filteredCustomerRequests}
               isSignedIn={Boolean(mp.firebaseUser)}
+              defaultCity={prefs.defaultCity}
               busyAction={mp.busyAction}
               isNativeAdminOrMerchant={mp.isNativeAdminOrMerchant}
               viewAsCustomer={mp.viewAsCustomer}
@@ -612,7 +676,11 @@ function ShapesShell() {
                 setActiveView('reels');
               }}
               onSignIn={() => void mp.signInWithGoogle()}
+              onRequireSignIn={requireSignIn}
               onSubmitSellRequest={mp.submitSellRequest}
+              onSubmitEnquiry={mp.submitMerchantEnquiry}
+              onSubscribeReviews={mp.subscribeMerchantReviews}
+              onSubmitReview={mp.submitMerchantReview}
               onSubscribeMessages={mp.subscribeSellMessages}
               onSendMessage={mp.sendSellMessage}
               onRespondOffer={mp.customerRespondToOffer}
@@ -628,6 +696,10 @@ function ShapesShell() {
               posts={combinedPosts}
               merchantRequests={filteredMerchantRequests}
               merchantOrders={filteredMerchantOrders}
+              gadgetRequests={mp.gadgetRequests}
+              localOffers={mp.localOffers}
+              merchantEnquiries={mp.merchantEnquiries}
+              localReviews={mp.localReviews}
               cloudSeeded={mp.cloudSeeded}
               busyAction={mp.busyAction}
               onInitializeCatalog={mp.initializeCloudCatalog}
@@ -635,10 +707,19 @@ function ShapesShell() {
               onSendMessage={mp.sendSellMessage}
               onSendOffer={mp.merchantSendOffer}
               onDeclineRequest={mp.merchantDeclineRequest}
+              onSubmitGadgetOffer={mp.submitGadgetOffer}
+              onUpdateEnquiryStatus={mp.updateEnquiryStatus}
               onRelistGadget={mp.relistCustomerGadget}
               onPublishPost={mp.publishMerchantPost}
               onPublishReel={mp.publishMerchantReel}
               onUpdateOrderStatus={mp.updateOrderStatus}
+              userProfile={mp.userProfile}
+              referralCodes={mp.referralCodes}
+              onGenerateReferralCode={mp.generateReferralCode}
+              onRevokeReferralCode={mp.revokeReferralCode}
+              onRedeemReferralCode={mp.redeemReferralCodeAndUpgrade}
+              onOpenMerchantStore={(merchantId) => openMerchantStore(merchantId, 'channel')}
+              onNotify={mp.notify}
             />
           )}
         </main>
@@ -648,7 +729,7 @@ function ShapesShell() {
       {!isReelsMode && (
         <footer className="border-t border-[#E4E4E0] dark:border-[#2A2A27] bg-white dark:bg-[#191918] pb-20">
           <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#686763] dark:text-[#A1A19B]">
-            <p>Shapes · Official Shapes Devices hardware marketplace, live delivery tracking &amp; valuation.</p>
+            <p>Shapes · Verified gadget dealers &amp; pricing network.</p>
             <div className="flex flex-wrap items-center gap-4 sm:gap-5">
               <button
                 type="button"
@@ -666,6 +747,13 @@ function ShapesShell() {
                 className="hover:text-[#141413] dark:hover:text-[#F4F4F0]"
               >
                 Market
+              </button>
+              <button
+                type="button"
+                onClick={() => handleNavigate('request_gadget')}
+                className="hover:text-[#141413] dark:hover:text-[#F4F4F0]"
+              >
+                Request
               </button>
               <button
                 type="button"
@@ -842,6 +930,20 @@ function ShapesShell() {
         onRemoveFromBag={mp.toggleBagItem}
         onCheckoutItem={mp.placeOrder}
         onSignOut={mp.signOutUser}
+        onRequireSignIn={requireSignIn}
+      />
+
+      <SignInModal
+        open={Boolean(signInModalReason)}
+        reason={signInModalReason}
+        onClose={() => setSignInModalReason(null)}
+        onSignIn={mp.signInWithGoogle}
+      />
+
+      <ShareSheetModal
+        payload={sharePayload}
+        onClose={() => setSharePayload(null)}
+        onNotify={mp.notify}
       />
 
       {/* Toast Feedback */}
